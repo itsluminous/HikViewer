@@ -23,3 +23,21 @@ val PlaybackPhase.statusRes: Int?
  */
 val PlaybackPhase.aboutTheDay: Boolean
     get() = this == PlaybackPhase.LOADING || this == PlaybackPhase.NO_RECORDINGS || this == PlaybackPhase.ERROR
+
+/**
+ * The phone camera screen's status line for this phase, or null for none. On footage it is
+ * [statusRes]. While live only the phases about the day's listing ([aboutTheDay]) are shown, and a
+ * failed listing only once the user reached for the recordings ([recordingsWanted]: a touch on
+ * the bar or the date chip): the live picture needs no listing, so a failure nobody asked about
+ * would only cover it.
+ */
+@StringRes
+fun PlaybackPhase.phoneStatusRes(
+    live: Boolean,
+    recordingsWanted: Boolean,
+): Int? = when {
+    !live -> statusRes
+    !aboutTheDay -> null
+    this == PlaybackPhase.ERROR && !recordingsWanted -> null
+    else -> statusRes
+}

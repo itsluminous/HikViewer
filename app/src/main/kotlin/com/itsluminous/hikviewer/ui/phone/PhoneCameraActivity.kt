@@ -29,8 +29,7 @@ import com.itsluminous.hikviewer.ui.fullscreen.FullscreenActivity
 import com.itsluminous.hikviewer.ui.playback.PlaybackTimeline
 import com.itsluminous.hikviewer.ui.playback.PlaybackUiState
 import com.itsluminous.hikviewer.ui.playback.RecorderTimeLabel
-import com.itsluminous.hikviewer.ui.playback.aboutTheDay
-import com.itsluminous.hikviewer.ui.playback.statusRes
+import com.itsluminous.hikviewer.ui.playback.phoneStatusRes
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -224,7 +223,7 @@ class PhoneCameraActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
-        viewModel.onStop()
+        viewModel.onStop(recreating = isChangingConfigurations)
         landscapeControls?.hideNow()
         super.onStop()
     }
@@ -267,6 +266,7 @@ class PhoneCameraActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { viewModel.index.collect { renderCamera() } }
                 launch { viewModel.mode.collect { renderMode() } }
+                launch { viewModel.recordingsWanted.collect { renderStatus() } }
                 launch { viewModel.activePlayer.collect(::bind) }
                 launch { viewModel.recorded.collectLatest { engine -> engine?.state?.collect(::renderRecorded) } }
                 launch {
@@ -295,6 +295,7 @@ class PhoneCameraActivity : AppCompatActivity() {
         binding.transport.speedButton.isEnabled = !live
         binding.transport.timeBar.highlighted = !live
         renderClock()
+        renderStatus()
     }
 
     /**
@@ -333,10 +334,25 @@ class PhoneCameraActivity : AppCompatActivity() {
                 viewModel.recorderClock(),
             )
         }
-        // While live, only what concerns the day's listing is worth a line; the transport is the clock.
+        renderStatus(state)
+    }
+
+    /**
+     * The line over the picture. While live only what concerns the day's listing is worth one,
+     * the transport being the clock, and a failed listing only once the user reached for the
+     * recordings ([PhoneCameraViewModel.recordingsWanted]).
+     */
+    private fun renderStatus(
+        state: PlaybackUiState? =
+            viewModel.recorded.value
+                ?.state
+                ?.value,
+    ) {
+        val live = viewModel.mode.value == PhoneCameraMode.LIVE
         val status =
-            state.phase.statusRes
-                ?.takeIf { !live || state.phase.aboutTheDay }
+            state
+                ?.phase
+                ?.phoneStatusRes(live, viewModel.recordingsWanted.value)
                 ?.let(::getString)
         binding.status.text = status
         binding.status.visibility = if (status == null) View.GONE else View.VISIBLE

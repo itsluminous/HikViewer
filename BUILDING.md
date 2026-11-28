@@ -92,7 +92,7 @@ adb -s emulator-5554 shell am start -n $PKG/com.itsluminous.hikviewer.demo.DemoA
     --es screen grid --es layout GRID_4X3 --ei cameras 12
 ```
 
-Extras: `screen` = `login` | `grid` | `fullscreen` | `camera` (phone portrait screen) | `playback` | `settings`; `layout` = a `GridLayoutMode` name (`AUTO`, `GRID_3X3`, `HERO_1_7`, …); `cameras` = channel count; `index` = tile to open; `names` = overlay the camera names (default on).
+Extras: `screen` = `login` | `grid` | `fullscreen` | `camera` (phone portrait screen) | `playback` | `settings`; `layout` = a `GridLayoutMode` name (`AUTO`, `GRID_3X3`, `HERO_1_7`, …); `cameras` = channel count; `index` = tile to open; `names` = overlay the camera names (default on); `recorderZone` = a zone id such as `Asia/Kolkata` for the demo recorder's clock (default: the device's). The demo recorder refuses a day it has not reached with the error the real cloud gives (meta 2004), so a phone in another zone can be tried against it: start the demo with the emulator in one zone, change the zone (`adb shell cmd alarm set-timezone Asia/Kolkata`) and open the camera again from the grid.
 
 `scripts/demo-screenshots.sh <tv-serial> [<phone-serial>]` drives this to produce the eight files under `docs/screenshots/` (1080p from the TV AVD, portrait from the phone AVD, each shrunk until it is under 400 KB). The clips are twelve stock pictures of empty rooms and gardens with a slow zoom and a dimmed, low-contrast CCTV look; to regenerate them from a folder holding one still per camera, `back_garden`, `driveway`, `front_door`, `garage`, `hallway`, `kitchen`, `living_room`, `nursery`, `office`, `patio`, `porch` and `side_gate`, each `.jpg` or `.jpeg`:
 

@@ -21,6 +21,7 @@ import com.itsluminous.hikviewer.ui.phone.PhoneCameraActivity
 import com.itsluminous.hikviewer.ui.playback.PlaybackActivity
 import com.itsluminous.hikviewer.ui.settings.SettingsActivity
 import kotlinx.coroutines.runBlocking
+import java.time.ZoneId
 
 /**
  * Debug-only demo mode: replaces the app's dependency graph with one whose cloud is
@@ -39,6 +40,8 @@ import kotlinx.coroutines.runBlocking
  * the app's own default is off); `pixelShift` = turn the burn-in shift on (default false);
  * `shiftStep` = hold the shift at this step of its walk instead of following the clock, so a
  * screenshot shows a known offset (step 0 is no offset, step 12 is 2 dp right and 2 dp down).
+ * `recorderZone` = a zone id such as `Asia/Kolkata` for the demo recorder's clock (default: the
+ * device's), to try a recorder in another zone.
  *
  * The demo keeps its own preference files, so it never reads or writes a real session, and the
  * swapped graph lives only until the process dies; the next normal launch is unaffected. The
@@ -53,7 +56,8 @@ class DemoActivity : Activity() {
         val cameras = intent.getIntExtra(EXTRA_CAMERAS, DemoCloudServices.DEFAULT_CAMERA_COUNT).coerceAtLeast(1)
         val index = intent.getIntExtra(EXTRA_INDEX, 0)
 
-        val graph = buildGraph(loggedIn = screen != SCREEN_LOGIN, cameras = cameras)
+        val recorderZone = intent.getStringExtra(EXTRA_RECORDER_ZONE)?.let { runCatching { ZoneId.of(it) }.getOrNull() }
+        val graph = buildGraph(loggedIn = screen != SCREEN_LOGIN, cameras = cameras, recorderZone = recorderZone)
         // The single-camera screens read the inventory the grid normally loaded before them; the
         // demo cloud answers from memory, so loading it here costs nothing and blocks nobody.
         if (graph.account.isLoggedIn) runBlocking { graph.account.loadInventory() }
@@ -86,6 +90,7 @@ class DemoActivity : Activity() {
     private fun buildGraph(
         loggedIn: Boolean,
         cameras: Int,
+        recorderZone: ZoneId?,
     ): AppGraph {
         val sessionPrefs = getSharedPreferences(SESSION_PREFS, Context.MODE_PRIVATE).also { it.edit { clear() } }
         val settingsPrefs = getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE).also { it.edit { clear() } }
@@ -93,7 +98,7 @@ class DemoActivity : Activity() {
         return AppGraph(
             sessionPrefs = sessionPrefs,
             settingsPrefs = settingsPrefs,
-            cloud = DemoCloudServices(DemoClips(assets), cameras),
+            cloud = DemoCloudServices(DemoClips(assets), cameras, recorderZone),
             capabilities = DeviceCapabilities.of(getSystemService(ActivityManager::class.java)),
         )
     }
@@ -109,6 +114,7 @@ class DemoActivity : Activity() {
         const val EXTRA_NAMES: String = "names"
         const val EXTRA_PIXEL_SHIFT: String = "pixelShift"
         const val EXTRA_SHIFT_STEP: String = "shiftStep"
+        const val EXTRA_RECORDER_ZONE: String = "recorderZone"
 
         const val SCREEN_LOGIN: String = "login"
         const val SCREEN_GRID: String = "grid"

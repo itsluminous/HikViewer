@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.itsluminous.hikviewer.core.auth.ApiException
 import com.itsluminous.hikviewer.core.devices.Camera
 import com.itsluminous.hikviewer.core.playback.PlaybackWindow
 import com.itsluminous.hikviewer.core.playback.RecordSegment
@@ -112,8 +113,9 @@ data class PlaybackUiState(
  * the clock ([RecorderClocks.learn]); when that moves the estimated today (the footage ran to
  * midnight: the recorder is already on the next day) the next day is listed instead, and when the
  * estimated today has no footage the day before is listed, which is where a user east of the
- * recorder finds its newest footage. At most [MAX_INITIAL_HOPS] such hops, then the screen settles
- * on what it has. A caller that names a [startDay] gets that day and no hops.
+ * recorder finds its newest footage. The day before is also listed when the cloud refuses the
+ * estimated today as not begun ([refusedAsNotBegun]). At most [MAX_INITIAL_HOPS] such hops, then the
+ * screen settles on what it has. A caller that names a [startDay] gets that day and no hops.
  *
  * A switch between 1x and stepping, and a seek at 1x, reopens the player's stream but keeps its
  * one decoder ([TilePlayer.reopen]): the codec is flushed and admits nothing until the next
@@ -150,8 +152,11 @@ class PlaybackViewModel(
     private val stateFlow =
         MutableStateFlow(PlaybackUiState(day = startDay ?: clocks.clock(camera.deviceSerial).today()))
 
-    /** True while the screen is still looking for the recorder's today (no [startDay] was named). */
-    private val followsToday = startDay == null
+    /**
+     * True while the screen is still looking for the recorder's today: no [startDay] was named and
+     * the user has not picked a day with [changeDay]. Only then may a listing move the day.
+     */
+    private var followsToday = startDay == null
 
     /** For the controls. */
     val state: StateFlow<PlaybackUiState> = stateFlow.asStateFlow()
@@ -256,6 +261,7 @@ class PlaybackViewModel(
     ) {
         val day = stateFlow.value.day.plusDays(delta.toLong())
         if (day.isAfter(today)) return
+        followsToday = false
         stopTransportAndHold()
         stateFlow.update {
             it.copy(day = day, segments = emptyList(), phase = PlaybackPhase.LOADING, position = day.atStartOfDay())
@@ -397,20 +403,34 @@ class PlaybackViewModel(
         initial: Boolean,
         hops: Int = 0,
         todayWasEmpty: Boolean = false,
+        refusedDay: LocalDate? = null,
     ) {
         scope.launch {
             val segments =
                 try {
                     withContext(io) { account.searchRecordings(camera, day) }
                 } catch (e: IOException) {
-                    Log.w(TAG, "${camera.key}: cannot list recordings for $day: ${e.message}")
-                    stateFlow.update { it.copy(phase = PlaybackPhase.ERROR) }
+                    Log.w(TAG, "ch${camera.channelNo}: cannot list recordings for $day: ${e.message}")
+                    if (stateFlow.value.day == day && refusedAsNotBegun(e, day, initial, hops)) {
+                        val before = day.minusDays(1)
+                        stateFlow.update {
+                            it.copy(
+                                day = before,
+                                segments = emptyList(),
+                                position = before.atStartOfDay(),
+                            )
+                        }
+                        loadDay(before, initial = true, hops = hops + 1, todayWasEmpty = true, refusedDay = day)
+                    } else if (stateFlow.value.day == day) {
+                        stateFlow.update { it.copy(phase = PlaybackPhase.ERROR) }
+                    }
                     return@launch
                 }
             val clock = clocks.learn(camera.deviceSerial, day, segments, todayWasEmpty)
             if (stateFlow.value.day != day) return@launch
             if (initial && followsToday && hops < MAX_INITIAL_HOPS) {
-                val next = nextDayToTry(day, clock.today(), segments.isEmpty())
+                // A day the cloud refused is never tried again on the same open.
+                val next = nextDayToTry(day, clock.today(), segments.isEmpty())?.takeIf { it != refusedDay }
                 if (next != null) {
                     stateFlow.update { it.copy(day = next, segments = emptyList(), position = next.atStartOfDay()) }
                     loadDay(next, initial = true, hops = hops + 1, todayWasEmpty = next.isBefore(day))
@@ -441,6 +461,36 @@ class PlaybackViewModel(
         empty && day == today -> day.minusDays(1)
         else -> null
     }
+
+    /**
+     * True when [error] is the cloud refusing [day] while the first open looks for the recorder's
+     * today, [day] is that today as estimated, and either it is later than the device's own date
+     * or nothing is known about the recorder's clock yet (so a recorder behind the device, whose
+     * today is the device's yesterday, is found on its first open). The
+     * cloud answers a search for a recorder day that has not begun with meta 2004 on the reference
+     * DVR, not with an empty list, so an estimate that ran ahead of the recorder ends here. The day
+     * before is then listed as if [day] had been empty, and its footage teaches the clock where
+     * the recorder really is. Meta 2004 also means "not supported" or "device error" elsewhere, so
+     * the fallback is kept to those two cases. Any other failure (no network, a timeout, a
+     * rejected session, another cloud code, or 2004 on the device's date for a recorder whose
+     * clock is known) is a plain error: going back a day would only hide it.
+     */
+    private fun refusedAsNotBegun(
+        error: IOException,
+        day: LocalDate,
+        initial: Boolean,
+        hops: Int,
+    ): Boolean = initial &&
+        followsToday &&
+        hops < MAX_INITIAL_HOPS &&
+        error is ApiException &&
+        error.metaCode == META_DAY_NOT_BEGUN &&
+        !error.isUnauthorized &&
+        day == recorderClock.today() &&
+        (
+            day.isAfter(recorderClock.toDevice(recorderClock.now()).toLocalDate()) ||
+                !clocks.knows(camera.deviceSerial)
+        )
 
     /** Today opens near the end of the footage (what just happened); any other day at its start. */
     private fun startPosition(segments: List<RecordSegment>): LocalDateTime {
@@ -601,6 +651,9 @@ class PlaybackViewModel(
 
         /** The player's state line is logged every this many watchdog ticks (every 5 s at the default 500 ms). */
         const val DIAGNOSTICS_EVERY_TICKS: Int = 10
+
+        /** `meta.code` the record search answers for a recorder day that has not begun (seen on the reference DVR). */
+        const val META_DAY_NOT_BEGUN: Int = 2004
 
         private const val TAG = "PlaybackViewModel"
         private const val NANOS_PER_MILLI = 1_000_000L

@@ -261,7 +261,12 @@ class PlaybackActivityTest {
     fun `an empty day says so and stop releases the player`() {
         cloud.recordings = { emptyList() }
         ActivityScenario.launch<PlaybackActivity>(PlaybackActivity.intent(app, cameraKey)).use { scenario ->
-            awaitUi { account.searched.isNotEmpty() }
+            // An empty today is listed three times (today, the day before, today) before the screen settles.
+            awaitUi {
+                var shown = ""
+                scenario.onActivity { a -> shown = a.text(R.id.status) }
+                shown == app.getString(R.string.playback_no_recordings)
+            }
             scenario.onActivity { a ->
                 assertThat(a.text(R.id.status)).isEqualTo(a.getString(R.string.playback_no_recordings))
                 assertThat(account.playbackOpened).isEmpty()

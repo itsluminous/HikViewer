@@ -57,12 +57,39 @@ object RecorderTimeLabel {
 
     /**
      * The short name of [zone] at [instant], such as `PST` (or `PDT` in summer), `EST` or `IST`:
-     * the abbreviation people write, taken from the platform's zone names in US English, where
-     * those abbreviations exist for every common zone. A zone without one reads as `GMT+05:45`.
-     * Display only: the season decides which of the zone's two names is shown, nothing else.
+     * the abbreviation people write. US English names the American zones. For other zones
+     * Android's US English data often has only `GMT+05:30`, so the English of the zone's own
+     * country is asked next (India's English calls Asia/Kolkata `IST`). A zone with no abbreviation in
+     * either reads as `GMT+05:45`. Display only: the season decides which of the zone's two names
+     * is shown, nothing else.
      */
     fun zoneName(
         zone: TimeZone = TimeZone.getDefault(),
         instant: Date = Date(),
-    ): String = zone.getDisplayName(zone.inDaylightTime(instant), TimeZone.SHORT, Locale.US)
+    ): String {
+        val daylight = zone.inDaylightTime(instant)
+        val us = zone.getDisplayName(daylight, TimeZone.SHORT, Locale.US)
+        if (!us.startsWith(GMT)) return us
+        val region =
+            runCatching {
+                android.icu.util.TimeZone
+                    .getRegion(zone.id)
+            }.getOrNull()
+        val local =
+            region
+                ?.takeIf { it.length == 2 }
+                ?.let {
+                    runCatching {
+                        Locale
+                            .Builder()
+                            .setLanguage("en")
+                            .setRegion(it)
+                            .build()
+                    }.getOrNull()
+                }?.let { zone.getDisplayName(daylight, TimeZone.SHORT, it) }
+        return local?.takeIf { it.isNotBlank() && !it.startsWith(GMT) && !it.contains(' ') } ?: us
+    }
+
+    /** How the platform writes a zone it has no abbreviation for: `GMT+05:30`. */
+    private const val GMT = "GMT"
 }

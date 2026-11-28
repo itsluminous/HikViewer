@@ -32,21 +32,38 @@ class SettingsStoreTest {
     @Test
     fun `recorder offset is remembered per serial, including zero and negative, and cleared on logout`() {
         assertThat(store.recorderOffsetMinutes("DVR1")).isNull()
-        store.setRecorderOffsetMinutes("DVR1", 810)
-        store.setRecorderOffsetMinutes("DVR2", -225)
-        store.setRecorderOffsetMinutes("DVR3", 0)
+        store.setRecorderOffsetMinutes("DVR1", 810, null)
+        store.setRecorderOffsetMinutes("DVR2", -225, null)
+        store.setRecorderOffsetMinutes("DVR3", 0, null)
         val reopened = SettingsStore(prefs)
         assertThat(reopened.recorderOffsetMinutes("DVR1")).isEqualTo(810)
         assertThat(reopened.recorderOffsetMinutes("DVR2")).isEqualTo(-225)
         assertThat(reopened.recorderOffsetMinutes("DVR3")).isEqualTo(0)
         assertThat(reopened.recorderOffsetMinutes("DVR4")).isNull()
-        store.setRecorderOffsetMinutes("DVR1", null)
+        store.setRecorderOffsetMinutes("DVR1", null, null)
         assertThat(store.recorderOffsetMinutes("DVR1")).isNull()
         // A learnt value, not a choice: backups never carry it and a restore never touches it.
         store.applyChoices(store.choices())
         assertThat(store.recorderOffsetMinutes("DVR2")).isEqualTo(-225)
         store.clear()
         assertThat(store.recorderOffsetMinutes("DVR2")).isNull()
+    }
+
+    @Test
+    fun `the device's UTC offset is kept with the recorder offset and forgotten with it`() {
+        store.setRecorderOffsetMinutes("DVR1", 810, -480)
+        store.setRecorderOffsetMinutes("DVR2", 0, null)
+        val reopened = SettingsStore(prefs)
+        assertThat(reopened.recorderOffsetDeviceUtcMinutes("DVR1")).isEqualTo(-480)
+        assertThat(reopened.recorderOffsetDeviceUtcMinutes("DVR2")).isNull()
+        store.setRecorderOffsetMinutes("DVR1", 0, 330)
+        assertThat(store.recorderOffsetDeviceUtcMinutes("DVR1")).isEqualTo(330)
+        store.setRecorderOffsetMinutes("DVR1", null, 330)
+        assertThat(store.recorderOffsetMinutes("DVR1")).isNull()
+        assertThat(store.recorderOffsetDeviceUtcMinutes("DVR1")).isNull()
+        store.setRecorderOffsetMinutes("DVR3", 60, 330)
+        store.clear()
+        assertThat(store.recorderOffsetDeviceUtcMinutes("DVR3")).isNull()
     }
 
     @Test

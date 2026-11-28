@@ -14,6 +14,7 @@ import com.itsluminous.hikviewer.player.PlaybackFactory
 import com.itsluminous.hikviewer.player.TilePlayer
 import com.itsluminous.hikviewer.ui.common.CameraCarousel
 import com.itsluminous.hikviewer.ui.grid.CameraOrder
+import com.itsluminous.hikviewer.ui.playback.PlaybackPhase
 import com.itsluminous.hikviewer.ui.playback.PlaybackViewModel
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -85,9 +86,11 @@ class PhoneCameraViewModel(
             startIndex,
         )
     private val modeFlow = MutableStateFlow(PhoneCameraMode.LIVE)
+    private val recordingsWantedFlow = MutableStateFlow(startInPlayback)
     private val recordedFlow = MutableStateFlow<PlaybackViewModel?>(null)
     private val activePlayerFlow = MutableStateFlow<TilePlayer?>(null)
     private var visible = false
+    private var recreating = false
 
     /** Cameras in grid order ([CameraOrder]), so the index handed back to the grid is the tile to refocus. */
     val cameras: List<Camera> get() = carousel.cameras
@@ -97,6 +100,13 @@ class PhoneCameraViewModel(
 
     /** Live or recorded. */
     val mode: StateFlow<PhoneCameraMode> = modeFlow.asStateFlow()
+
+    /**
+     * True once the user reached for the camera's recordings (a touch on the bar or the date
+     * chip, or the screen opened on footage). False again after going live or switching camera.
+     * While live, a failed listing is only reported when this is true.
+     */
+    val recordingsWanted: StateFlow<Boolean> = recordingsWantedFlow.asStateFlow()
 
     /** The recorded-footage engine of the camera on screen (null until there is a camera). */
     val recorded: StateFlow<PlaybackViewModel?> = recordedFlow.asStateFlow()
@@ -134,13 +144,22 @@ class PhoneCameraViewModel(
     fun step(delta: Int) {
         if (!carousel.step(delta)) return
         modeFlow.value = PhoneCameraMode.LIVE
+        recordingsWantedFlow.value = false
         rebuildRecorded()
         showLive()
     }
 
-    /** A tap on the bar at [fraction] of the day: recorded footage from there. */
+    /**
+     * A tap on the bar at [fraction] of the day: recorded footage from there. A day whose listing
+     * failed is listed again instead, and the failure is reported if it fails again.
+     */
     fun scrubTo(fraction: Float) {
         val engine = recordedFlow.value ?: return
+        recordingsWantedFlow.value = true
+        if (engine.state.value.phase == PlaybackPhase.ERROR) {
+            engine.retry()
+            return
+        }
         if (engine.state.value.segments
                 .isEmpty()
         ) {
@@ -171,12 +190,17 @@ class PhoneCameraViewModel(
         if (modeFlow.value == PhoneCameraMode.LIVE) return
         recordedFlow.value?.onStop()
         modeFlow.value = PhoneCameraMode.LIVE
+        recordingsWantedFlow.value = false
         showLive()
     }
 
     /** The date chip: another day on the bar (never past the recorder's today); while live only the bar changes. */
     fun changeDay(delta: Int) {
-        recordedFlow.value?.changeDay(delta)
+        val engine = recordedFlow.value ?: return
+        val before = engine.state.value.day
+        engine.changeDay(delta)
+        // Only a day actually listed asks for the recordings; a press past today changes nothing.
+        if (engine.state.value.day != before) recordingsWantedFlow.value = true
     }
 
     /** The speed button; only meaningful while playing footage. */
@@ -195,16 +219,28 @@ class PhoneCameraViewModel(
         when (modeFlow.value) {
             PhoneCameraMode.LIVE -> {
                 showLive()
-                recordedFlow.value?.listDay()
+                val engine = recordedFlow.value
+                if (engine?.state?.value?.phase == PlaybackPhase.ERROR && !recreating) {
+                    // A failure seen before the screen went away is old news: try again quietly.
+                    recordingsWantedFlow.value = false
+                    engine.retry()
+                } else {
+                    engine?.listDay()
+                }
             }
             PhoneCameraMode.PLAYBACK -> {
                 recordedFlow.value?.onStart()
             }
         }
+        recreating = false
     }
 
-    /** Release everything. */
-    fun onStop() {
+    /**
+     * Release everything. [recreating] is true when the Activity stops only to be recreated (a
+     * rotation): the user is still on the screen, so a failure they asked to see stays shown.
+     */
+    fun onStop(recreating: Boolean = false) {
+        this.recreating = recreating
         visible = false
         live.stop()
         recordedFlow.value?.onStop()

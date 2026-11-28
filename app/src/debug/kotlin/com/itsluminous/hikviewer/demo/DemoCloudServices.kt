@@ -1,5 +1,6 @@
 package com.itsluminous.hikviewer.demo
 
+import com.itsluminous.hikviewer.core.auth.ApiException
 import com.itsluminous.hikviewer.core.auth.Region
 import com.itsluminous.hikviewer.core.auth.Session
 import com.itsluminous.hikviewer.core.devices.Camera
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.take
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /**
@@ -25,11 +27,15 @@ import java.time.temporal.ChronoUnit
  *
  * Recordings cover the whole of every day except a mid-day gap, so the playback time bar has
  * something to draw and a gap to skip over; today's footage ends now, as a recorder's would, so
- * playback opens on "what just happened" like it does with a real account.
+ * playback opens on "what just happened" like it does with a real account. "Now" is the device's,
+ * or the wall clock of [recorderZone] when one is given, to try the app with a recorder in another
+ * zone. A day after the recorder's today is refused with the error the real cloud gives for one
+ * (meta 2004), not answered with an empty list.
  */
 class DemoCloudServices(
     private val clips: DemoClips,
     private val cameraCount: Int = DEFAULT_CAMERA_COUNT,
+    private val recorderZone: ZoneId? = null,
 ) : CloudServices {
     override suspend fun login(
         account: String,
@@ -70,7 +76,15 @@ class DemoCloudServices(
             camera: Camera,
             day: LocalDate,
         ): List<RecordSegment> {
-            val now = LocalDateTime.now()
+            val now = recorderZone?.let(LocalDateTime::now) ?: LocalDateTime.now()
+            if (day.isAfter(now.toLocalDate())) {
+                throw ApiException(
+                    HTTP_OK,
+                    META_DEVICE_ERROR,
+                    RECORDS_PATH,
+                    "day $day has not begun on the demo recorder",
+                )
+            }
             val dayEnd = day.plusDays(1).atStartOfDay()
             val end = if (day == now.toLocalDate()) now.truncatedTo(ChronoUnit.MINUTES) else dayEnd
             return listOf(
@@ -105,6 +119,9 @@ class DemoCloudServices(
         val DEMO_SESSION: Session = Session("demo-session", "demo-refresh", Region.DEFAULT.apiHost, "demo", null)
 
         private const val FRAMES_PER_SECOND = 12
+        private const val HTTP_OK = 200
+        private const val META_DEVICE_ERROR = 2004
+        private const val RECORDS_PATH = "/v3/streaming/records"
         private const val GAP_BEGIN_HOUR = 12
         private const val GAP_END_HOUR = 14
 

@@ -87,13 +87,30 @@ class SettingsStore(
         return if (prefs.contains(key)) prefs.getInt(key, 0) else null
     }
 
-    /** Remembers [minutes] for [serial]; null forgets it. */
+    /**
+     * The device's own UTC offset, in minutes, when [recorderOffsetMinutes] was learnt for
+     * [serial] (330 on Indian time, -480 on Pacific standard time). Null for an offset cached
+     * before this was stored with it.
+     */
+    fun recorderOffsetDeviceUtcMinutes(serial: String): Int? {
+        val key = KEY_RECORDER_OFFSET_DEVICE_UTC_PREFIX + serial
+        return if (prefs.contains(key)) prefs.getInt(key, 0) else null
+    }
+
+    /**
+     * Remembers [minutes] for [serial], learnt while the device's UTC offset was
+     * [deviceUtcMinutes]. Null minutes forget both. One write, so a reader never sees an offset
+     * paired with another offset's device time.
+     */
     fun setRecorderOffsetMinutes(
         serial: String,
         minutes: Int?,
+        deviceUtcMinutes: Int?,
     ) = prefs.edit {
         val key = KEY_RECORDER_OFFSET_PREFIX + serial
+        val utcKey = KEY_RECORDER_OFFSET_DEVICE_UTC_PREFIX + serial
         if (minutes == null) remove(key) else putInt(key, minutes)
+        if (minutes == null || deviceUtcMinutes == null) remove(utcKey) else putInt(utcKey, deviceUtcMinutes)
     }
 
     /** Wipes everything (logout). */
@@ -151,5 +168,6 @@ class SettingsStore(
         private const val KEY_NAME_POSITION = "cameraNamePosition"
         private const val KEY_PIXEL_SHIFT = "pixelShift"
         private const val KEY_RECORDER_OFFSET_PREFIX = "recorderOffset/"
+        private const val KEY_RECORDER_OFFSET_DEVICE_UTC_PREFIX = "recorderOffsetDeviceUtc/"
     }
 }

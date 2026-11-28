@@ -10,6 +10,7 @@ import org.robolectric.shadows.ShadowLog
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 @RunWith(AndroidJUnit4::class)
 class StoredRecorderClocksTest {
@@ -50,6 +51,7 @@ class StoredRecorderClocksTest {
         val line = ShadowLog.getLogsForTag("RecorderClocks").last().msg
         assertThat(line).startsWith("recorder offset +13:30 from segment end 2026-11-12T20:01:10 on 2026-11-12")
         assertThat(line).contains("was unknown")
+        assertThat(line).doesNotContain("DVR") // no serial in the log
     }
 
     @Test
@@ -110,5 +112,61 @@ class StoredRecorderClocksTest {
         assertThat(clock.offset).isEqualTo(Duration.ZERO)
         assertThat(clock.isShifted).isFalse()
         assertThat(settings.recorderOffsetMinutes("DVR")).isEqualTo(0)
+    }
+
+    @Test
+    fun `a device that moves to another zone keeps the recorder where it was`() {
+        var zone = ZoneId.of("America/Los_Angeles")
+        var now = LocalDateTime.of(2026, 11, 12, 10, 13, 35) // 23:43:35 on the recorder, on Indian time
+        val moving = StoredRecorderClocks(settings, { zone }) { now }
+        moving.learn("DVR", today, footage(today, today.atTime(23, 40)))
+        assertThat(settings.recorderOffsetDeviceUtcMinutes("DVR")).isEqualTo(-480)
+        assertThat(moving.clock("DVR").offset).isEqualTo(ist)
+
+        // The same instant, the phone now on Indian time like the recorder: the clocks agree.
+        zone = ZoneId.of("Asia/Kolkata")
+        now = LocalDateTime.of(2026, 11, 12, 23, 43, 35)
+        val inIndia = moving.clock("DVR")
+        assertThat(inIndia.offset).isEqualTo(Duration.ZERO)
+        assertThat(inIndia.isShifted).isFalse()
+        assertThat(inIndia.today()).isEqualTo(today)
+
+        // Further east than the recorder: the offset turns negative, the recorder's now stays put.
+        zone = ZoneId.of("Pacific/Kiritimati")
+        now = LocalDateTime.of(2026, 11, 13, 8, 13, 35)
+        val east = moving.clock("DVR")
+        assertThat(east.offset).isEqualTo(Duration.ofMinutes(-(8 * 60 + 30)))
+        assertThat(east.now()).isEqualTo(LocalDateTime.of(2026, 11, 12, 23, 43, 35))
+
+        // A listing in the new zone stores the offset with that zone.
+        moving.learn("DVR", today, footage(today, today.atTime(23, 41)))
+        assertThat(settings.recorderOffsetMinutes("DVR")).isEqualTo(-510)
+        assertThat(settings.recorderOffsetDeviceUtcMinutes("DVR")).isEqualTo(840)
+    }
+
+    @Test
+    fun `an offset cached without its zone is not trusted and is learnt again`() {
+        settings.setRecorderOffsetMinutes("DVR", 810, null) // what v0.7 wrote: no device UTC offset
+        assertThat(clocks.clock("DVR").offset).isEqualTo(Duration.ZERO)
+        // The first listing then counts as a first open: the exact value is taken whatever was cached.
+        val learnt = clocks.learn("DVR", today, footage(today, deviceNow.minusMinutes(5)))
+        assertThat(learnt.offset).isEqualTo(Duration.ZERO)
+        assertThat(settings.recorderOffsetMinutes("DVR")).isEqualTo(0)
+        assertThat(settings.recorderOffsetDeviceUtcMinutes("DVR")).isNotNull()
+    }
+
+    @Test
+    fun `summer time starting in the device's zone keeps the recorder where it was`() {
+        val pacific = ZoneId.of("America/Los_Angeles")
+        // Learnt in March before the change: 23:43 on the recorder at 10:13 PST (+13:30).
+        var now = LocalDateTime.of(2026, 3, 7, 10, 13, 35)
+        val onPacific = StoredRecorderClocks(settings, { pacific }) { now }
+        val day = now.toLocalDate()
+        onPacific.learn("DVR", day, footage(day, day.atTime(23, 40)))
+        assertThat(onPacific.clock("DVR").offset).isEqualTo(ist)
+        // Two days later on PDT the recorder is only 12:30 ahead.
+        now = LocalDateTime.of(2026, 3, 9, 11, 13, 35)
+        assertThat(onPacific.clock("DVR").offset).isEqualTo(Duration.ofMinutes(12 * 60 + 30))
+        assertThat(onPacific.clock("DVR").now()).isEqualTo(LocalDateTime.of(2026, 3, 9, 23, 43, 35))
     }
 }

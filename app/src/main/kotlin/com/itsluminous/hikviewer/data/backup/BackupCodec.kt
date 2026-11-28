@@ -54,6 +54,7 @@ class BackupCodec(
                     showFrameRate = choices.showFrameRate,
                     keepScreenOn = choices.keepScreenOn,
                     cameraNamePosition = choices.cameraNamePosition.name,
+                    pixelShift = choices.pixelShift,
                 ),
             arrangements =
                 BackupArrangements(
@@ -97,6 +98,8 @@ class BackupCodec(
                 keepScreenOn = doc.settings.keepScreenOn,
                 // Absent (an older file) or unknown (a newer one): the default corner, never a refusal.
                 cameraNamePosition = NamePosition.fromName(doc.settings.cameraNamePosition),
+                // Absent in an older file, or null: off, the setting's default.
+                pixelShift = doc.settings.pixelShift ?: false,
             ),
             GridArrangementStore.Snapshot(
                 lastLayout = layout(doc.arrangements.lastLayout),

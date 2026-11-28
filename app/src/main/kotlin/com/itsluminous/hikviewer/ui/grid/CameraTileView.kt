@@ -24,6 +24,7 @@ import com.itsluminous.hikviewer.player.StillSink
 import com.itsluminous.hikviewer.player.TileLiveness
 import com.itsluminous.hikviewer.player.TilePlayer
 import com.itsluminous.hikviewer.player.TileState
+import com.itsluminous.hikviewer.ui.common.BurnInShift
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -41,10 +42,11 @@ import kotlinx.coroutines.launch
  * inside the tile; a tile picked up for a move ([lifted]) gets a thicker border and an accent
  * wash. The border hides after 5 s without input ([focusVisualShown], driven by the grid) and the
  * tile keeps focus meanwhile. Nothing in the tile is scaled or elevated, and the `SurfaceView`
- * never moves: animating the tile re-positioned the surface on every frame, which on Android 10
+ * is never animated: animating the tile re-positioned the surface on every frame, which on Android 10
  * races the surface's own creation/destruction (`SurfaceView.positionChanged →
  * applySurfaceTransforms`, a use-after-free in `libgui`) and crashed the MiTV at launch while 16
- * surfaces were being created.
+ * surfaces were being created. The burn-in shift moves the whole window's content a few pixels
+ * once every few minutes, and only after the surfaces have been quiet for a while ([BurnInShift]).
  *
  * The tile clips its children, and that is load-bearing. A `SurfaceView` below the window punches
  * its hole in `draw()`; up to Android 11 that is `canvas.drawColor(0, CLEAR)` over the *current
@@ -147,6 +149,7 @@ class CameraTileView
             binding.surface.holder.addCallback(
                 object : SurfaceHolder.Callback {
                     override fun surfaceCreated(holder: SurfaceHolder) {
+                        BurnInShift.surfaceEvent()
                         onSurface?.invoke(holder.surface)
                     }
 
@@ -155,9 +158,10 @@ class CameraTileView
                         format: Int,
                         width: Int,
                         height: Int,
-                    ) = Unit
+                    ) = BurnInShift.surfaceEvent()
 
                     override fun surfaceDestroyed(holder: SurfaceHolder) {
+                        BurnInShift.surfaceEvent()
                         onSurface?.invoke(null)
                     }
                 },

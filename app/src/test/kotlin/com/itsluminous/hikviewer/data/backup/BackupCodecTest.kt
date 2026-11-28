@@ -40,6 +40,7 @@ class BackupCodecTest {
         settings.showFrameRate = true
         settings.keepScreenOn = true
         settings.cameraNamePosition = NamePosition.TOP_LEFT
+        settings.pixelShift = true
         settings.verificationCode = "ABCDEF"
         arrangement.lastLayout = GridLayoutMode.GRID_4X3
         arrangement.lastLayoutPortrait = GridLayoutMode.GRID_2X7
@@ -67,7 +68,9 @@ class BackupCodecTest {
             "showFrameRate",
             "keepScreenOn",
             "cameraNamePosition",
+            "pixelShift",
         )
+        assertThat(s["pixelShift"]!!.jsonPrimitive.content).isEqualTo("true")
         assertThat(s["fullscreenQuality"]!!.jsonPrimitive.content).isEqualTo("MAIN")
         assertThat(s["cameraNamePosition"]!!.jsonPrimitive.content).isEqualTo("TOP_LEFT")
         val a = doc["arrangements"]!!.jsonObject
@@ -98,6 +101,7 @@ class BackupCodecTest {
                 true,
                 true,
                 NamePosition.TOP_LEFT,
+                pixelShift = true,
             ),
         )
         assertThat(arrangement.snapshot()).isEqualTo(
@@ -152,6 +156,7 @@ class BackupCodecTest {
                              "orders":{"GRID_1X3":["Z9/1","Z9/2"]},"heroColours":[]}}
             """.trimIndent()
         settings.cameraNamePosition = NamePosition.BOTTOM_RIGHT
+        settings.pixelShift = true
         codec.restore(text)
         assertThat(settings.visibleCameraKeys).containsExactly("Z9/1")
         assertThat(settings.showFrameRate).isTrue()
@@ -159,6 +164,26 @@ class BackupCodecTest {
         assertThat(arrangement.order(GridLayoutMode.GRID_1X3)).containsExactly("Z9/1", "Z9/2").inOrder()
         // A format-1 file from before the name position existed: the default corner, not a refusal.
         assertThat(settings.cameraNamePosition).isEqualTo(NamePosition.BOTTOM_LEFT)
+        // Nor does it know the burn-in shift: off, the default, whatever the device had.
+        assertThat(settings.pixelShift).isFalse()
+    }
+
+    @Test
+    fun `the burn-in shift restores from a file that carries it`() {
+        fun file(shift: Boolean?) =
+            """
+            {"format":1,"app":"HikViewer","version":"0.9","created":"2030-01-01T00:00:00Z",
+             "settings":{"visibleCameras":null,"fullscreenQuality":"SUB","showCameraNames":false,
+                         "showFrameRate":false,"keepScreenOn":false,"pixelShift":$shift},
+             "arrangements":{"lastLayout":"AUTO","lastLayoutPortrait":"AUTO","orders":{}}}
+            """.trimIndent()
+        codec.restore(file(true))
+        assertThat(settings.pixelShift).isTrue()
+        codec.restore(file(false))
+        assertThat(settings.pixelShift).isFalse()
+        settings.pixelShift = true
+        codec.restore(file(null))
+        assertThat(settings.pixelShift).isFalse()
     }
 
     @Test

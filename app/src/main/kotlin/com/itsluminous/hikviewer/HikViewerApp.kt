@@ -2,6 +2,7 @@ package com.itsluminous.hikviewer
 
 import android.app.Application
 import com.itsluminous.hikviewer.di.AppGraph
+import com.itsluminous.hikviewer.ui.common.BurnInShift
 import com.itsluminous.hikviewer.ui.common.KeepScreenOn
 
 /**
@@ -18,6 +19,7 @@ open class HikViewerApp : Application() {
         // Here rather than in onCreate so the test applications, which skip super.onCreate to stay
         // off the key store, get the same window behaviour as production.
         registerActivityLifecycleCallbacks(KeepScreenOn)
+        registerActivityLifecycleCallbacks(BurnInShift)
     }
 
     override fun onCreate() {

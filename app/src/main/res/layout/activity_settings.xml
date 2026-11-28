@@ -10,7 +10,7 @@
     <!-- One column, as wide as the screen allows up to form_width: on a TV the 420 dp form it
          always was, on a 360 dp phone the full width, so no switch thumb or "signal" label ends
          up past the edge. Sections top to bottom: Grid layout, Tile overlays, Fullscreen quality,
-         Screen (phones), Backup, Restore, Visible cameras and order, Change encryption password,
+         Screen, Visible cameras and order, Change encryption password, Backup, Restore,
          About, Logout; every section head carries the "section" tag so a test can walk them. No nextFocus* attributes: the D-pad follows this visual order on its own. -->
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
@@ -103,7 +103,8 @@
                 android:text="@string/settings_quality_main"
                 android:textColor="@color/on_background" />
 
-            <!-- Phones only: a TV never dims while video plays, so the section is hidden there. -->
+            <!-- Screen: keep screen on (phones only: a TV never dims while video plays, so the row is
+                 hidden there) and the burn-in shift (every device). -->
             <LinearLayout
                 android:id="@+id/screen_section"
                 android:layout_width="match_parent"
@@ -123,6 +124,22 @@
                     android:minHeight="48dp"
                     android:text="@string/settings_keep_screen_on"
                     android:textColor="@color/on_background" />
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/pixel_shift"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/settings_pixel_shift"
+                    android:textColor="@color/on_background" />
+
+                <TextView
+                    android:id="@+id/pixel_shift_help"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_pixel_shift_help"
+                    android:textColor="#B0F2F4F7"
+                    android:textSize="13sp" />
             </LinearLayout>
 
             <TextView

@@ -397,6 +397,9 @@ class SettingsActivityTest {
                 val section = a.findViewById<View>(R.id.screen_section)
                 val switch = a.findViewById<SwitchCompat>(R.id.keep_screen_on)
                 assertThat(section.visibility).isEqualTo(View.VISIBLE)
+                // The burn-in shift is offered here too, off.
+                assertThat(a.findViewById<SwitchCompat>(R.id.pixel_shift).isShown).isTrue()
+                assertThat(a.findViewById<SwitchCompat>(R.id.pixel_shift).isChecked).isFalse()
                 assertThat(switch.isChecked).isFalse()
                 assertThat(a.keepsScreenOn()).isFalse()
                 switch.performClick()
@@ -411,16 +414,48 @@ class SettingsActivityTest {
         }
     }
 
-    /** A TV never dims while video plays, so the section is not there. */
+    /** A TV never dims while video plays, so keep screen on is not there; the Screen section stays for the burn-in shift. */
     @Test
     @Config(qualifiers = "television")
     fun `keep screen on is hidden on a television`() {
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.rows { a, _ ->
-                assertThat(a.findViewById<View>(R.id.screen_section).visibility).isEqualTo(View.GONE)
+                assertThat(a.findViewById<View>(R.id.screen_section).visibility).isEqualTo(View.VISIBLE)
                 assertThat(a.findViewById<View>(R.id.keep_screen_on).isShown).isFalse()
+                assertThat(a.findViewById<View>(R.id.pixel_shift).isShown).isTrue()
                 assertThat(a.keepsScreenOn()).isFalse()
             }
+        }
+    }
+
+    /** The burn-in shift is offered on both kinds of device, off by default, and moves this window at once. */
+    @Test
+    @Config(qualifiers = "television")
+    fun `the burn-in shift is offered off and moves this window as it is toggled`() {
+        // A step whose offset is not zero, so the move is visible.
+        com.itsluminous.hikviewer.ui.common.BurnInShift.clock = {
+            com.itsluminous.hikviewer.ui.common.PixelShift.STEP_INTERVAL_MILLIS
+        }
+        try {
+            ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+                scenario.rows { a, _ ->
+                    val switch = a.findViewById<SwitchCompat>(R.id.pixel_shift)
+                    val content = a.findViewById<View>(android.R.id.content)
+                    assertThat(switch.isChecked).isFalse()
+                    assertThat(content.translationX).isEqualTo(0f)
+                    switch.performClick()
+                    ShadowLooper.idleMainLooper()
+                    assertThat(app.graph.settingsStore.pixelShift).isTrue()
+                    assertThat(content.translationX).isNotEqualTo(0f)
+                    switch.performClick()
+                    ShadowLooper.idleMainLooper()
+                    assertThat(app.graph.settingsStore.pixelShift).isFalse()
+                    assertThat(content.translationX).isEqualTo(0f)
+                    assertThat(content.translationY).isEqualTo(0f)
+                }
+            }
+        } finally {
+            com.itsluminous.hikviewer.ui.common.BurnInShift.clock = android.os.SystemClock::elapsedRealtime
         }
     }
 
@@ -457,20 +492,21 @@ class SettingsActivityTest {
         }
     }
 
-    /** Same order on a TV; the Screen section is gone, and no view steers the D-pad off the visual order. */
+    /** Same order on a TV, Screen included for the burn-in shift, and no view steers the D-pad off the visual order. */
     @Test
     @Config(qualifiers = "television")
-    fun `sections run in the required order on a television, without Screen`() {
+    fun `sections run in the required order on a television, Screen included`() {
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
             scenario.rows { a, _ ->
                 val column = a.findViewById<ViewGroup>(R.id.column)
-                val shown = column.sectionTitles().filter { it != "Screen" }
-                assertThat(a.findViewById<View>(R.id.section_screen).isShown).isFalse()
+                val shown = column.sectionTitles()
+                assertThat(a.findViewById<View>(R.id.section_screen).isShown).isTrue()
                 assertThat(shown)
                     .containsExactly(
                         "Grid layout",
                         "Tile overlays",
                         "Fullscreen quality",
+                        "Screen",
                         "Visible cameras and order",
                         "Change encryption password",
                         "Backup",

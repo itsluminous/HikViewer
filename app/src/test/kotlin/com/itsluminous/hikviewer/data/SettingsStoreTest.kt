@@ -24,6 +24,7 @@ class SettingsStoreTest {
         assertThat(store.showCameraNames).isFalse()
         assertThat(store.showFrameRate).isFalse()
         assertThat(store.keepScreenOn).isFalse()
+        assertThat(store.pixelShift).isFalse()
         assertThat(store.cameraNamePosition).isEqualTo(NamePosition.BOTTOM_LEFT)
         assertThat(NamePosition.DEFAULT).isEqualTo(NamePosition.BOTTOM_LEFT)
     }
@@ -73,6 +74,17 @@ class SettingsStoreTest {
         assertThat(SettingsStore(prefs).keepScreenOn).isTrue()
         store.keepScreenOn = false
         assertThat(SettingsStore(prefs).keepScreenOn).isFalse()
+    }
+
+    @Test
+    fun `the burn-in shift round-trips and travels in the choices`() {
+        store.pixelShift = true
+        assertThat(SettingsStore(prefs).pixelShift).isTrue()
+        assertThat(store.choices().pixelShift).isTrue()
+        store.applyChoices(store.choices().copy(pixelShift = false))
+        assertThat(SettingsStore(prefs).pixelShift).isFalse()
+        store.applyChoices(store.choices().copy(pixelShift = true))
+        assertThat(SettingsStore(prefs).pixelShift).isTrue()
     }
 
     @Test

@@ -22,6 +22,7 @@ import com.itsluminous.hikviewer.data.SettingsStore
 import com.itsluminous.hikviewer.data.backup.BackupCodec
 import com.itsluminous.hikviewer.databinding.ActivitySettingsBinding
 import com.itsluminous.hikviewer.di.AppGraph
+import com.itsluminous.hikviewer.ui.common.BurnInShift
 import com.itsluminous.hikviewer.ui.common.FormFactor
 import com.itsluminous.hikviewer.ui.common.KeepScreenOn
 import com.itsluminous.hikviewer.ui.common.LambdaViewModelFactory
@@ -32,8 +33,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Settings, top to bottom: grid layout, tile overlays (names, their corner while names are on,
- * frame rate), fullscreen quality, screen (phones),
- * backup, restore, visible cameras and order, encryption password, about (version, View Source,
+ * frame rate), fullscreen quality, screen (keep screen on on phones, the burn-in shift everywhere),
+ * visible cameras and order, encryption password, backup, restore, about (version, View Source,
  * Donate), logout. There is no hero setting: the hero is whatever sits at position 0 of a 1 + N layout,
  * chosen on the grid with Move or Change. Every change is written to [SettingsStore] immediately;
  * the grid re-reads the store when this screen returns. The camera list is a `RecyclerView` of
@@ -143,16 +144,27 @@ class SettingsActivity : AppCompatActivity() {
         NamePosition.BOTTOM_RIGHT -> R.string.name_position_bottom_right
     }
 
-    /** Keep screen on: phones only, and applied to this window at once so the toggle is felt here. */
+    /**
+     * Keep screen on (phones only) and the burn-in shift (every device). Both apply to this window
+     * at once, so the toggle is felt here.
+     */
     private fun bindScreen() {
+        // No listener while the switches are set: a rebind after a restore must not write the store again.
+        binding.keepScreenOn.setOnCheckedChangeListener(null)
+        binding.pixelShift.setOnCheckedChangeListener(null)
         if (FormFactor.isTelevision(this)) {
-            binding.screenSection.visibility = View.GONE
-            return
+            binding.keepScreenOn.visibility = View.GONE
+        } else {
+            binding.keepScreenOn.isChecked = settings.keepScreenOn
+            binding.keepScreenOn.setOnCheckedChangeListener { _, checked ->
+                settings.keepScreenOn = checked
+                KeepScreenOn.apply(this)
+            }
         }
-        binding.keepScreenOn.isChecked = settings.keepScreenOn
-        binding.keepScreenOn.setOnCheckedChangeListener { _, checked ->
-            settings.keepScreenOn = checked
-            KeepScreenOn.apply(this)
+        binding.pixelShift.isChecked = settings.pixelShift
+        binding.pixelShift.setOnCheckedChangeListener { _, checked ->
+            settings.pixelShift = checked
+            BurnInShift.apply(this)
         }
     }
 
@@ -163,7 +175,8 @@ class SettingsActivity : AppCompatActivity() {
 
     /**
      * A restore wrote both stores behind this screen's back: rebuild the camera rows and re-read
-     * every switch and spinner, and apply keep-screen-on to this window as the toggle would.
+     * every switch and spinner, and apply keep-screen-on and the burn-in shift to this window as
+     * the toggles would.
      */
     private fun rebindAfterRestore() {
         viewModel.reloadFromStore()
@@ -173,6 +186,7 @@ class SettingsActivity : AppCompatActivity() {
         bindScreen()
         bindCameraList()
         KeepScreenOn.apply(this)
+        BurnInShift.apply(this)
     }
 
     private fun versionName(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: "?"

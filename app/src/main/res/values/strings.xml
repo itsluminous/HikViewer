@@ -115,10 +115,12 @@
     <string name="settings_show_fps">Show frame rate</string>
     <string name="settings_screen">Screen</string>
     <string name="settings_keep_screen_on">Keep screen on while HikViewer is open</string>
+    <string name="settings_pixel_shift">Shift the picture against burn-in</string>
+    <string name="settings_pixel_shift_help">Every 2 minutes the HikViewer screen moves a little, never more than a few pixels from its place, so no pixel shows the same picture for hours.</string>
     <string name="settings_change_code">Change encryption password</string>
     <string name="settings_backup">Backup</string>
     <string name="settings_restore">Restore</string>
-    <string name="backup_explain">Saves the grid arrangement and the settings choices (visible cameras and order, layouts, tile positions, fullscreen quality, overlays) as a JSON file. Login and encryption password are not included.</string>
+    <string name="backup_explain">Saves the grid arrangement and the settings choices (visible cameras and order, layouts, tile positions, fullscreen quality, overlays, screen options) as a JSON file. Login and encryption password are not included.</string>
     <string name="backup_explain_tv">Saves the grid arrangement and the settings choices as a JSON file in %1$s so you can copy it off this device (adb pull). Login and encryption password are not included.</string>
     <string name="backup_action">Save backup</string>
     <string name="backup_done_title">Backup saved</string>

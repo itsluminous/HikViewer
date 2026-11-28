@@ -6,7 +6,7 @@ import com.itsluminous.hikviewer.core.stream.StreamQuality
 
 /**
  * User settings: visible cameras and their order, fullscreen quality, tile overlays (names, their
- * position, frame rate), keep-screen-on, the live-camera count and the video verification code,
+ * position, frame rate), keep-screen-on, the burn-in shift, the live-camera count and the video verification code,
  * plus one learnt value, each recorder's clock offset. Kept in encrypted preferences because of
  * the verification code. The grid layout and per-layout tile positions live in
  * [GridArrangementStore] on the same preferences.
@@ -59,6 +59,15 @@ class SettingsStore(
         get() = prefs.getBoolean(KEY_KEEP_SCREEN_ON, false)
         set(value) = prefs.edit { putBoolean(KEY_KEEP_SCREEN_ON, value) }
 
+    /**
+     * Move the screen content a few pixels every few minutes so no pixel shows the same thing for
+     * hours ([com.itsluminous.hikviewer.ui.common.BurnInShift]). Off by default: on a screen
+     * that does not burn in, the move only costs a thin strip at one edge.
+     */
+    var pixelShift: Boolean
+        get() = prefs.getBoolean(KEY_PIXEL_SHIFT, false)
+        set(value) = prefs.edit { putBoolean(KEY_PIXEL_SHIFT, value) }
+
     /** The video verification (encryption) code, once the user entered a matching one. */
     var verificationCode: String?
         get() = prefs.getString(KEY_VERIFICATION_CODE, null)
@@ -101,11 +110,19 @@ class SettingsStore(
         val showFrameRate: Boolean,
         val keepScreenOn: Boolean,
         val cameraNamePosition: NamePosition = NamePosition.DEFAULT,
+        val pixelShift: Boolean = false,
     )
 
     /** The current [Choices]. */
-    fun choices(): Choices =
-        Choices(visibleCameraKeys, fullscreenQuality, showCameraNames, showFrameRate, keepScreenOn, cameraNamePosition)
+    fun choices(): Choices = Choices(
+        visibleCameraKeys,
+        fullscreenQuality,
+        showCameraNames,
+        showFrameRate,
+        keepScreenOn,
+        cameraNamePosition,
+        pixelShift,
+    )
 
     /**
      * Replaces every choice in one write (a restore), leaving the verification code as it is.
@@ -119,6 +136,7 @@ class SettingsStore(
         putBoolean(KEY_SHOW_FPS, choices.showFrameRate)
         putBoolean(KEY_KEEP_SCREEN_ON, choices.keepScreenOn)
         putString(KEY_NAME_POSITION, choices.cameraNamePosition.name)
+        putBoolean(KEY_PIXEL_SHIFT, choices.pixelShift)
     }
 
     /** Preference keys. */
@@ -131,6 +149,7 @@ class SettingsStore(
         private const val KEY_SHOW_FPS = "showFrameRate"
         private const val KEY_KEEP_SCREEN_ON = "keepScreenOn"
         private const val KEY_NAME_POSITION = "cameraNamePosition"
+        private const val KEY_PIXEL_SHIFT = "pixelShift"
         private const val KEY_RECORDER_OFFSET_PREFIX = "recorderOffset/"
     }
 }

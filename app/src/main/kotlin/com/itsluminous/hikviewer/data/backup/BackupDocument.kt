@@ -42,6 +42,11 @@ data class BackupSettings(
      * file that omits it) still reads; absent or unknown means the default corner.
      */
     val cameraNamePosition: String? = null,
+    /**
+     * The burn-in shift. Optional for the same reason: a file written before the setting existed,
+     * or one that says null, restores with it off.
+     */
+    val pixelShift: Boolean? = null,
 )
 
 /** [com.itsluminous.hikviewer.data.GridArrangementStore.Snapshot] as written to the file. */

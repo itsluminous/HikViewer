@@ -67,6 +67,16 @@ class VerificationCodeDialogTest {
                 ShadowLooper.idleMainLooper()
                 assertThat(dialog.isShowing).isFalse()
                 assertThat(app.graph.settingsStore.verificationCode).isEqualTo(FakeCloudServices.GOOD_CODE)
+                // The streams open on worker threads once the code is stored.
+                val deadline = System.currentTimeMillis() + com.itsluminous.hikviewer.ui.UI_DEADLINE_MILLIS
+                while (cloud.accounts
+                        .single()
+                        .opened.size < 12 &&
+                    System.currentTimeMillis() < deadline
+                ) {
+                    ShadowLooper.idleMainLooper()
+                    Thread.sleep(com.itsluminous.hikviewer.ui.UI_POLL_MILLIS)
+                }
                 assertThat(cloud.accounts.single().opened).hasSize(12)
             }
         }

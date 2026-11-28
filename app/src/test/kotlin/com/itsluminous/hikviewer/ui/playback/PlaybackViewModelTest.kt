@@ -392,6 +392,18 @@ class PlaybackViewModelTest {
     }
 
     @Test
+    fun `a day listed without network is an error with Retry, and Retry lists it again`() {
+        cloud.offline = true
+        val vm = started()
+        assertThat(vm.state.value.phase).isEqualTo(PlaybackPhase.ERROR)
+        cloud.offline = false
+        vm.retry()
+        run()
+        assertThat(vm.state.value.phase).isEqualTo(PlaybackPhase.PLAYING)
+        vm.close()
+    }
+
+    @Test
     fun `a seek at 1x and a change between 1x and a fast speed flush the one decoder, steps never touch it`() {
         cloud.recordings =
             { day -> listOf(RecordSegment(day.atTime(6, 0), day.atTime(12, 0), RecordSegment.TYPE_TIMING)) }

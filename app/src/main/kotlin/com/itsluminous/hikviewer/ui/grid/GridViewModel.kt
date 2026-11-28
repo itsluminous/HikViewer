@@ -2,6 +2,7 @@ package com.itsluminous.hikviewer.ui.grid
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.itsluminous.hikviewer.core.auth.LoginError
 import com.itsluminous.hikviewer.core.devices.Camera
 import com.itsluminous.hikviewer.core.devices.VerificationCode
 import com.itsluminous.hikviewer.data.AccountRepository
@@ -11,6 +12,7 @@ import com.itsluminous.hikviewer.data.NamePosition
 import com.itsluminous.hikviewer.data.SettingsStore
 import com.itsluminous.hikviewer.player.PlaybackCoordinator
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +45,13 @@ sealed class GridUiState {
         val namePosition: NamePosition = NamePosition.DEFAULT,
     ) : GridUiState()
 
+    /**
+     * Hik-Connect cannot be reached, usually because the device has no network. While the screen
+     * is visible the view model tries again, first after [GridViewModel.OFFLINE_RETRY_MILLIS] and
+     * then at longer gaps up to [GridViewModel.OFFLINE_RETRY_MAX_MILLIS].
+     */
+    object Offline : GridUiState()
+
     /** The cloud could not be read. */
     data class Error(
         val message: String,
@@ -71,6 +80,9 @@ class GridViewModel(
     private var inventory: CameraInventory? = null
     private var visible = false
     private var codeRecheck: Job? = null
+    private var offlineRetry: Job? = null
+    private var loadJob: Job? = null
+    private var offlineRetryDelay = OFFLINE_RETRY_MILLIS
 
     /** Screen state. */
     val state: StateFlow<GridUiState> = stateFlow.asStateFlow()
@@ -92,19 +104,38 @@ class GridViewModel(
      */
     var portrait: Boolean = false
 
-    /** Loads (or reloads) cameras from the cloud and applies the settings. */
+    /**
+     * Loads (or reloads) cameras from the cloud and applies the settings. Without a network the
+     * screen shows [GridUiState.Offline] and the load runs again on its own. A call while a load
+     * is still running is dropped, so a rotation during a slow load starts no second retry chain.
+     */
     fun load(refresh: Boolean = false) {
-        viewModelScope.launch {
-            if (inventory == null || refresh) stateFlow.value = GridUiState.Loading
-            try {
-                inventory = account.loadInventory(refresh)
-                applySettings()
-            } catch (e: IOException) {
-                stateFlow.value = GridUiState.Error(e.message ?: "Network error")
-            } catch (e: IllegalStateException) {
-                stateFlow.value = GridUiState.Error(e.message ?: "Not logged in")
+        if (loadJob?.isActive == true) return
+        offlineRetry?.cancel()
+        offlineRetry = null
+        loadJob =
+            viewModelScope.launch {
+                // An automatic retry keeps the offline message on screen, so "Loading" does not flash.
+                if ((inventory == null || refresh) && stateFlow.value != GridUiState.Offline) {
+                    stateFlow.value = GridUiState.Loading
+                }
+                try {
+                    inventory = account.loadInventory(refresh)
+                    offlineRetryDelay = OFFLINE_RETRY_MILLIS
+                    applySettings()
+                } catch (_: LoginError.Network) {
+                    // The client wraps every transport failure (no DNS, no route, timeout) in this
+                    // type, which is not an IOException. Uncaught, it would close the app.
+                    stateFlow.value = GridUiState.Offline
+                    scheduleOfflineRetry(refresh)
+                } catch (e: LoginError) {
+                    stateFlow.value = GridUiState.Error(e.message ?: "Hik-Connect error")
+                } catch (e: IOException) {
+                    stateFlow.value = GridUiState.Error(e.message ?: "Network error")
+                } catch (e: IllegalStateException) {
+                    stateFlow.value = GridUiState.Error(e.message ?: "Not logged in")
+                }
             }
-        }
     }
 
     /**
@@ -219,6 +250,8 @@ class GridViewModel(
                         account.loadInventory(refresh = true)
                     } catch (_: IOException) {
                         return@launch // cannot tell; keep the code, the tile keeps its Retry
+                    } catch (_: LoginError) {
+                        return@launch // no network or no session: cannot tell either
                     } catch (_: IllegalStateException) {
                         return@launch
                     }
@@ -251,6 +284,23 @@ class GridViewModel(
             ?.let(playback::retry)
     }
 
+    /**
+     * Loads again, but only while the screen is visible. Each failed try doubles the wait, from
+     * [OFFLINE_RETRY_MILLIS] up to [OFFLINE_RETRY_MAX_MILLIS].
+     */
+    private fun scheduleOfflineRetry(refresh: Boolean) {
+        if (!visible) return
+        val wait = offlineRetryDelay
+        offlineRetryDelay = (wait * 2).coerceAtMost(OFFLINE_RETRY_MAX_MILLIS)
+        offlineRetry?.cancel()
+        offlineRetry =
+            viewModelScope.launch {
+                delay(wait)
+                offlineRetry = null
+                load(refresh)
+            }
+    }
+
     /** True when a stored code exists and still matches the recorder (or the recorder reports no hash). */
     private fun codeAccepted(inv: CameraInventory): Boolean {
         val stored = settings.verificationCode ?: return false
@@ -263,15 +313,32 @@ class GridViewModel(
         visible = true
         val s = stateFlow.value
         if (s is GridUiState.Ready && !s.needsCode) playback.start()
+        // Back on screen after a failed load: try once now. Offline, the retries start again from
+        // the shortest wait. A retry that onStop cancelled is not waited for.
+        if (s == GridUiState.Offline || s is GridUiState.Error) {
+            offlineRetryDelay = OFFLINE_RETRY_MILLIS
+            load()
+        }
     }
 
     /** Streams and decoders are released; `stop()` also drops a move's cap on the budget. */
     fun onStop() {
         visible = false
+        offlineRetry?.cancel()
+        offlineRetry = null
         playback.stop()
     }
 
     override fun onCleared() {
         playback.release()
+    }
+
+    /** Timing. */
+    companion object {
+        /** How long the grid waits before it first tries an unreachable cloud again. */
+        const val OFFLINE_RETRY_MILLIS: Long = 5_000
+
+        /** The longest wait between two tries. */
+        const val OFFLINE_RETRY_MAX_MILLIS: Long = 60_000
     }
 }

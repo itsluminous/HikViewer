@@ -6,6 +6,7 @@ package com.itsluminous.hikviewer.ui.grid
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.itsluminous.hikviewer.core.auth.LoginError
 import com.itsluminous.hikviewer.core.auth.Region
 import com.itsluminous.hikviewer.di.AppGraph
 import com.itsluminous.hikviewer.fakes.FakeCloudServices
@@ -440,6 +441,176 @@ class GridViewModelTest {
         val opened = cloud.accounts.single().opened
         assertThat(opened).hasSize(13)
         assertThat(opened.last().first.channelNo).isEqualTo(4)
+        vm.playback.release()
+    }
+
+    @Test
+    fun `no network at launch shows the offline state instead of crashing`() = runTest(dispatcher) {
+        cloud.offline = true
+        val vm = viewModel()
+        vm.onStart()
+        vm.load()
+        settle()
+        assertThat(vm.state.value).isEqualTo(GridUiState.Offline)
+        vm.onStop() // ends the retry loop, which would otherwise keep runTest's clock busy forever
+        vm.playback.release()
+    }
+
+    @Test
+    fun `the offline grid loads the cameras once the network is back`() = runTest(dispatcher) {
+        graph.settingsStore.verificationCode = FakeCloudServices.GOOD_CODE
+        cloud.offline = true
+        val vm = viewModel()
+        vm.onStart()
+        vm.load()
+        settle()
+        dispatcher.scheduler.advanceTimeBy(GridViewModel.OFFLINE_RETRY_MILLIS)
+        dispatcher.scheduler.runCurrent()
+        assertThat(cloud.deviceListings).isEqualTo(2)
+        assertThat(vm.state.value).isEqualTo(GridUiState.Offline) // still offline: no Loading flash
+
+        cloud.offline = false
+        dispatcher.scheduler.advanceTimeBy(GridViewModel.OFFLINE_RETRY_MILLIS * 2) // the second wait is twice as long
+        dispatcher.scheduler.runCurrent()
+        settle()
+        assertThat(ready(vm).cameras).hasSize(12)
+        assertThat(cloud.accounts.single().opened).hasSize(12)
+        vm.playback.release()
+    }
+
+    @Test
+    fun `an offline grid off screen does not retry, and retries at once when shown again`() = runTest(dispatcher) {
+        cloud.offline = true
+        val vm = viewModel()
+        vm.onStart()
+        vm.load()
+        settle()
+        vm.onStop()
+        dispatcher.scheduler.advanceTimeBy(GridViewModel.OFFLINE_RETRY_MILLIS * 3)
+        dispatcher.scheduler.runCurrent()
+        assertThat(cloud.deviceListings).isEqualTo(1)
+
+        cloud.offline = false
+        vm.onStart()
+        settle()
+        assertThat(ready(vm).cameras).hasSize(12)
+        assertThat(cloud.deviceListings).isEqualTo(2)
+        vm.playback.release()
+    }
+
+    @Test
+    fun `offline retries wait longer each time, up to the cap`() = runTest(dispatcher) {
+        cloud.offline = true
+        val vm = viewModel()
+        vm.onStart()
+        vm.load()
+        settle()
+        val gaps = mutableListOf<Long>()
+        repeat(6) {
+            val before = cloud.deviceListings
+            val start = dispatcher.scheduler.currentTime
+            while (cloud.deviceListings == before) {
+                dispatcher.scheduler.advanceTimeBy(1_000)
+                dispatcher.scheduler.runCurrent()
+            }
+            gaps += dispatcher.scheduler.currentTime - start
+        }
+        assertThat(gaps).containsExactly(5_000L, 10_000L, 20_000L, 40_000L, 60_000L, 60_000L).inOrder()
+        vm.onStop()
+        vm.playback.release()
+    }
+
+    @Test
+    fun `offline in the app's own order, load before onStart, still retries`() = runTest(dispatcher) {
+        cloud.offline = true
+        val vm = viewModel()
+        vm.load() // GridActivity.onCreate
+        vm.onStart() // then onStart, while the load is still queued: no second load
+        settle()
+        assertThat(cloud.deviceListings).isEqualTo(1)
+        assertThat(vm.state.value).isEqualTo(GridUiState.Offline)
+        cloud.offline = false
+        dispatcher.scheduler.advanceTimeBy(GridViewModel.OFFLINE_RETRY_MILLIS)
+        dispatcher.scheduler.runCurrent()
+        assertThat(ready(vm).cameras).hasSize(12)
+        vm.playback.release()
+    }
+
+    @Test
+    fun `a second load while one is running is dropped`() = runTest(dispatcher) {
+        cloud.offline = true
+        val vm = viewModel()
+        vm.onStart()
+        vm.load()
+        vm.load() // a rotation's onCreate during a slow load
+        settle()
+        assertThat(cloud.deviceListings).isEqualTo(1)
+        dispatcher.scheduler.advanceTimeBy(GridViewModel.OFFLINE_RETRY_MILLIS)
+        dispatcher.scheduler.runCurrent()
+        assertThat(cloud.deviceListings).isEqualTo(2) // one retry chain, not two
+        vm.onStop()
+        vm.playback.release()
+    }
+
+    @Test
+    fun `an error state loads again when the grid is shown again`() = runTest(dispatcher) {
+        cloud.nextListError = LoginError.Server(500, "busy")
+        val vm = viewModel()
+        vm.onStart()
+        vm.load()
+        settle()
+        assertThat(vm.state.value).isInstanceOf(GridUiState.Error::class.java)
+        vm.onStop()
+        vm.onStart()
+        settle()
+        assertThat(ready(vm).cameras).hasSize(12)
+        vm.playback.release()
+    }
+
+    @Test
+    fun `an expired session at launch is an error, not a crash`() = runTest(dispatcher) {
+        cloud.nextListError = LoginError.SessionExpired(401)
+        val vm = viewModel()
+        vm.onStart()
+        vm.load()
+        settle()
+        assertThat(vm.state.value).isInstanceOf(GridUiState.Error::class.java)
+        assertThat(cloud.deviceListings).isEqualTo(1) // an expired session is not retried
+        vm.playback.release()
+    }
+
+    @Test
+    fun `a grid shown again while its load is still running starts no second retry loop`() = runTest(dispatcher) {
+        cloud.offline = true
+        val vm = viewModel()
+        vm.onStart()
+        vm.load()
+        settle()
+        vm.onStop()
+        vm.onStart() // first try again
+        vm.onStop()
+        vm.onStart() // that try is still running: no second one
+        settle()
+        assertThat(cloud.deviceListings).isEqualTo(2)
+        dispatcher.scheduler.advanceTimeBy(GridViewModel.OFFLINE_RETRY_MILLIS)
+        dispatcher.scheduler.runCurrent()
+        assertThat(cloud.deviceListings).isEqualTo(3)
+        vm.onStop()
+        vm.playback.release()
+    }
+
+    @Test
+    fun `a code re-check without network keeps the code and the grid`() = runTest(dispatcher) {
+        graph.settingsStore.verificationCode = FakeCloudServices.GOOD_CODE
+        val vm = viewModel()
+        vm.onStart()
+        vm.load()
+        settle()
+        cloud.offline = true
+        vm.onStreamRejectedCode()
+        settle()
+        assertThat(graph.settingsStore.verificationCode).isEqualTo(FakeCloudServices.GOOD_CODE)
+        assertThat(ready(vm).cameras).hasSize(12)
         vm.playback.release()
     }
 

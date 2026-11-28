@@ -18,6 +18,7 @@
 
     <!-- Grid -->
     <string name="grid_loading">Loading cameras…</string>
+    <string name="grid_offline">Cannot reach Hik-Connect. Check the network. The cameras load when it is back.</string>
     <string name="grid_empty">No cameras with signal. Choose cameras in Settings.</string>
     <!-- Top bar status: "14 live" when every tile is at stream rate, else "14 cameras · 8 live · 6 at 1 fps". -->
     <plurals name="grid_status_all_live">

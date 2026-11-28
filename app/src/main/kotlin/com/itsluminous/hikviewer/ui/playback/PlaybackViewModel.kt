@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.itsluminous.hikviewer.core.auth.ApiException
+import com.itsluminous.hikviewer.core.auth.LoginError
 import com.itsluminous.hikviewer.core.devices.Camera
 import com.itsluminous.hikviewer.core.playback.PlaybackWindow
 import com.itsluminous.hikviewer.core.playback.RecordSegment
@@ -410,20 +411,12 @@ class PlaybackViewModel(
                 try {
                     withContext(io) { account.searchRecordings(camera, day) }
                 } catch (e: IOException) {
-                    Log.w(TAG, "ch${camera.channelNo}: cannot list recordings for $day: ${e.message}")
-                    if (stateFlow.value.day == day && refusedAsNotBegun(e, day, initial, hops)) {
-                        val before = day.minusDays(1)
-                        stateFlow.update {
-                            it.copy(
-                                day = before,
-                                segments = emptyList(),
-                                position = before.atStartOfDay(),
-                            )
-                        }
-                        loadDay(before, initial = true, hops = hops + 1, todayWasEmpty = true, refusedDay = day)
-                    } else if (stateFlow.value.day == day) {
-                        stateFlow.update { it.copy(phase = PlaybackPhase.ERROR) }
-                    }
+                    onListingFailed(e, day, initial, hops)
+                    return@launch
+                } catch (e: LoginError) {
+                    // No network (LoginError.Network) or no session. The client throws these
+                    // instead of an IOException, and an uncaught one here would close the app.
+                    onListingFailed(e, day, initial, hops)
                     return@launch
                 }
             val clock = clocks.learn(camera.deviceSerial, day, segments, todayWasEmpty)
@@ -460,6 +453,27 @@ class PlaybackViewModel(
         day != today && abs(day.toEpochDay() - today.toEpochDay()) <= 1 -> today
         empty && day == today -> day.minusDays(1)
         else -> null
+    }
+
+    /**
+     * A listing of [day] failed. A refusal of a day the recorder has not begun yet moves the open
+     * one day back. Any other failure shows the error state with Retry, if [day] is still shown.
+     */
+    private fun onListingFailed(
+        error: Exception,
+        day: LocalDate,
+        initial: Boolean,
+        hops: Int,
+    ) {
+        Log.w(TAG, "ch${camera.channelNo}: cannot list recordings for $day: ${error.message}")
+        if (stateFlow.value.day != day) return
+        if (error is IOException && refusedAsNotBegun(error, day, initial, hops)) {
+            val before = day.minusDays(1)
+            stateFlow.update { it.copy(day = before, segments = emptyList(), position = before.atStartOfDay()) }
+            loadDay(before, initial = true, hops = hops + 1, todayWasEmpty = true, refusedDay = day)
+        } else {
+            stateFlow.update { it.copy(phase = PlaybackPhase.ERROR) }
+        }
     }
 
     /**

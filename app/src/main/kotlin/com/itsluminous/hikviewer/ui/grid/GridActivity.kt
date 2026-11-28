@@ -252,6 +252,7 @@ class GridActivity : AppCompatActivity() {
             if (state is GridUiState.Ready && state.cameras.isNotEmpty()) View.GONE else View.VISIBLE
         when (state) {
             GridUiState.Loading -> binding.message.setText(R.string.grid_loading)
+            GridUiState.Offline -> binding.message.setText(R.string.grid_offline)
             is GridUiState.Error -> binding.message.text = state.message
             is GridUiState.Ready -> {
                 if (state.cameras.isEmpty()) binding.message.setText(R.string.grid_empty)

@@ -20,6 +20,7 @@ import com.itsluminous.hikviewer.di.AppGraph
 import com.itsluminous.hikviewer.player.TilePlayer
 import com.itsluminous.hikviewer.ui.common.FormFactor
 import com.itsluminous.hikviewer.ui.common.InactivityTimer
+import com.itsluminous.hikviewer.ui.common.RestoredScreen
 import com.itsluminous.hikviewer.ui.common.SwipeDetector
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -57,6 +58,7 @@ class FullscreenActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (RestoredScreen.leaveWithoutCameras(this)) return
         binding = ActivityFullscreenBinding.inflate(layoutInflater)
         setContentView(binding.root)
         binding.tile.isFocusable = false

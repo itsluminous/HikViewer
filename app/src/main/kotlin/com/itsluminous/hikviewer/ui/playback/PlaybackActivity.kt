@@ -17,6 +17,7 @@ import com.itsluminous.hikviewer.databinding.ActivityPlaybackBinding
 import com.itsluminous.hikviewer.di.AppGraph
 import com.itsluminous.hikviewer.ui.common.InactivityTimer
 import com.itsluminous.hikviewer.ui.common.LambdaViewModelFactory
+import com.itsluminous.hikviewer.ui.common.RestoredScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -53,6 +54,7 @@ class PlaybackActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (RestoredScreen.leaveWithoutCameras(this)) return
         binding = ActivityPlaybackBinding.inflate(layoutInflater)
         setContentView(binding.root)
         binding.video.isFocusable = false

@@ -23,6 +23,7 @@ import com.itsluminous.hikviewer.player.TilePlayer
 import com.itsluminous.hikviewer.ui.common.FormFactor
 import com.itsluminous.hikviewer.ui.common.InactivityTimer
 import com.itsluminous.hikviewer.ui.common.LambdaViewModelFactory
+import com.itsluminous.hikviewer.ui.common.RestoredScreen
 import com.itsluminous.hikviewer.ui.common.SwipeDetector
 import com.itsluminous.hikviewer.ui.common.SystemBarInsets
 import com.itsluminous.hikviewer.ui.fullscreen.FullscreenActivity
@@ -122,6 +123,7 @@ class PhoneCameraActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (RestoredScreen.leaveWithoutCameras(this)) return
         binding = ActivityPhoneCameraBinding.inflate(layoutInflater)
         setContentView(binding.root)
         SystemBarInsets.pad(binding.root)

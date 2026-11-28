@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.take
+import java.net.UnknownHostException
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -57,7 +58,17 @@ class FakeCloudServices(
     var recordings: (LocalDate) -> List<RecordSegment> = ::defaultRecordings
 
     /** Exception the next record search fails with. */
-    var nextSearchError: java.io.IOException? = null
+    var nextSearchError: Exception? = null
+
+    /**
+     * True while the device has no network: the device list, record searches and every stream fail
+     * the way the real client fails without one, with [LoginError.Network] wrapping an
+     * [UnknownHostException].
+     */
+    var offline: Boolean = false
+
+    /** Exception the next device listing fails with. */
+    var nextListError: Exception? = null
 
     /** Whether playback flows run at the synthetic frame period (false = as fast as collected). */
     var playbackPaced: Boolean = true
@@ -123,6 +134,11 @@ class FakeCloudServices(
 
         override suspend fun listDevices(): List<Device> {
             deviceListings++
+            if (offline) throw noNetwork()
+            nextListError?.let {
+                nextListError = null
+                throw it
+            }
             return listOf(
                 Device(
                     serial = SERIAL,
@@ -147,6 +163,7 @@ class FakeCloudServices(
             onStatus: (StreamStatus) -> Unit,
         ): Flow<AccessUnit> {
             opened += camera to quality
+            if (offline) return flow { throw noNetwork() }
             nextStreamErrorFor.remove(camera.key)?.let { e -> return flow { throw e } }
             nextStreamError?.let { e ->
                 nextStreamError = null
@@ -160,6 +177,7 @@ class FakeCloudServices(
             day: LocalDate,
         ): List<RecordSegment> {
             searched += camera to day
+            if (offline) throw noNetwork()
             nextSearchError?.let {
                 nextSearchError = null
                 throw it
@@ -178,6 +196,7 @@ class FakeCloudServices(
             onStatus: (StreamStatus) -> Unit,
         ): Flow<AccessUnit> {
             playbackOpened += camera to window
+            if (offline) return flow { throw noNetwork() }
             val frames =
                 playbackFramesPerWindow
                     ?: (window.duration.seconds * FRAMES_PER_SECOND).toInt().coerceIn(1, MAX_PLAYBACK_FRAMES)
@@ -197,6 +216,10 @@ class FakeCloudServices(
     }
 
     companion object {
+        /** What `HikConnectClient` throws when the host name cannot be resolved. */
+        fun noNetwork(): LoginError.Network =
+            LoginError.Network(UnknownHostException("Unable to resolve host \"apiiindia.hik-connect.com\""))
+
         const val SERIAL = "FAKE0000001"
 
         /** The verification code the fake recorder accepts. */

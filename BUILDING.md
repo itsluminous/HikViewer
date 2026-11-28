@@ -197,6 +197,16 @@ Markdown files are not hard-wrapped: one paragraph or one list item is one line,
 
 Dependabot (`.github/dependabot.yml`) opens weekly PRs for the version catalog and the actions.
 
+## Website
+
+The project page at <https://itsluminous.github.io/HikViewer/> is one hand-written file, `site/index.html`, with inline CSS and no JavaScript. It shows the README's own screenshots and badges: `scripts/site-build.sh [<out-dir>]` copies `site/`, `docs/screenshots/` and `docs/badges/` into one folder (default `_site/`, gitignored) and fails if `site/index.html` is missing or names a screenshot or badge that does not exist, so there is only ever one copy of each picture. Regenerate the screenshots with `scripts/demo-screenshots.sh` and the site picks them up on its next deploy. To preview it locally:
+
+```sh
+scripts/site-build.sh && python3 -m http.server 8000 -b 127.0.0.1 -d _site
+```
+
+`.github/workflows/pages.yml` (*Website*) runs the same script and deploys `_site/` to GitHub Pages on a push to `main` that touches `site/`, `docs/screenshots/`, `docs/badges/`, the script or the workflow, and on a manual run. Pages has to be set to *Source: GitHub Actions* once in the repository settings.
+
 ## Repository layout
 
 ```
@@ -208,7 +218,8 @@ app/                 Android application (:app)
   src/androidTest/   Espresso suites (TV D-pad, phone touch)
 core/                pure-JVM protocol module (:core) with synthetic fixtures (scripts/gen-fixtures.sh)
 config/              detekt and Lint configuration
-docs/                screenshots, FOLLOW-UPS.md
-scripts/             emulator helpers (login, verification code, demo screenshots), gen-fixtures.sh, gen-banner.py, unwrap-markdown.py
-.github/workflows/   ci.yml, release.yml
+docs/                screenshots, badges, FOLLOW-UPS.md
+site/                the project website (index.html), built by scripts/site-build.sh
+scripts/             emulator helpers (login, verification code, demo screenshots), gen-fixtures.sh, gen-banner.py, unwrap-markdown.py, site-build.sh
+.github/workflows/   ci.yml, release.yml, pages.yml
 ```

@@ -1,0 +1,52 @@
+# Deploys the project website (site/index.html) to GitHub Pages at
+# https://itsluminous.github.io/HikViewer/.
+#
+# The screenshots and badges live once, in docs/screenshots/ and docs/badges/, where the README
+# also links them. This workflow copies them next to the page in _site/ and uploads that, so the
+# site never keeps a second copy. scripts/site-build.sh builds the same _site/ locally.
+#
+# GitHub Pages must be enabled once in the repository settings with Source: GitHub Actions.
+name: Website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/screenshots/**"
+      - "docs/badges/**"
+      - "scripts/site-build.sh"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy the website
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/configure-pages@v6
+
+      - name: Assemble _site from site/, docs/screenshots/ and docs/badges/
+        run: scripts/site-build.sh _site
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - id: deployment
+        uses: actions/deploy-pages@v5

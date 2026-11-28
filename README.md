@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/itsluminous/HikViewer/actions/workflows/ci.yml/badge.svg)](https://github.com/itsluminous/HikViewer/actions/workflows/ci.yml) [![Latest release](https://img.shields.io/github/v/release/itsluminous/HikViewer?include_prereleases&sort=semver)](https://github.com/itsluminous/HikViewer/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Android%20TV%20%7C%20Android%20phone-3DDC84?logo=android&logoColor=white) ![minSdk](https://img.shields.io/badge/minSdk-26-informational) ![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)
 
-**HikViewer** is a small, open-source Android TV and phone client for **Hik-Connect** accounts. Sign in, pick the channels of your Hikvision DVR or NVR, and watch them live in a grid built for a remote control, a mouse or a finger. Encrypted cloud streams are decrypted on the device with your own video verification code. No alarms, no notifications, no accounts of its own, and a 2 MB APK instead of the 270 MB official app.
+**HikViewer** is a small, open-source Android TV and phone client for **Hik-Connect** accounts. Sign in, pick the channels of your Hikvision DVR or NVR, and watch them live in a grid built for a remote control, a mouse or a finger. Encrypted cloud streams are decrypted on the device with your own video verification code. No alarms, no notifications, no accounts of its own, and a 2 MB APK instead of the 270 MB official app. A tour with screenshots is on the [project page](https://itsluminous.github.io/HikViewer/).
 
 <a href="https://github.com/itsluminous/HikViewer/releases/latest">
   <img alt="Get it on GitHub" height="80"

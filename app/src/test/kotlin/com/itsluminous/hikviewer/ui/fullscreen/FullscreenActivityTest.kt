@@ -225,7 +225,8 @@ class FullscreenActivityTest {
                 // Touch or mouse: the icon.
                 a.findViewById<View>(R.id.retry).performClick()
             }
-            awaitTile(scenario) { !it.showsRetry }
+            // The overlay hides before the stream thread records the reopen, so wait for both.
+            awaitTile(scenario) { !it.showsRetry && camera.opened.size >= 2 }
             assertThat(camera.opened).hasSize(2)
 
             // The remote: OK on a failed picture retries too.
@@ -236,7 +237,7 @@ class FullscreenActivityTest {
                 a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
                 a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
             }
-            awaitTile(scenario) { !it.showsRetry }
+            awaitTile(scenario) { !it.showsRetry && camera.opened.size >= 4 }
             assertThat(camera.opened).hasSize(4)
         }
     }

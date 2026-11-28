@@ -77,9 +77,10 @@ class PhoneCameraRetryTest {
                 a.findViewById<View>(R.id.retry).performClick()
             }
             var recovered = false
+            // The overlay hides before the stream thread records the reopen, so wait for both.
             awaitUi {
                 scenario.onActivity { a -> recovered = !a.findViewById<CameraTileView>(R.id.video).showsRetry }
-                recovered
+                recovered && account.opened.size >= 2
             }
             assertThat(account.opened).hasSize(2)
         }

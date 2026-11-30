@@ -59,7 +59,12 @@ object BurnInShift : Application.ActivityLifecycleCallbacks {
         lastSurfaceEvent = SystemClock.uptimeMillis()
     }
 
-    private fun surfacesQuiet(): Boolean =
+    /**
+     * True when no tile in the process reported a surface event in the last
+     * [SURFACE_QUIET_MILLIS]: the rule for moving a `SurfaceView` safely, which the phone camera
+     * screen's zoom follows too.
+     */
+    fun surfacesQuiet(): Boolean =
         lastSurfaceEvent == Long.MIN_VALUE || SystemClock.uptimeMillis() - lastSurfaceEvent >= SURFACE_QUIET_MILLIS
 
     private val handler by lazy { Handler(Looper.getMainLooper()) }

@@ -3,6 +3,8 @@ package com.itsluminous.hikviewer.ui
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.ParcelFileDescriptor
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
@@ -33,6 +35,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import com.google.common.truth.Truth.assertThat
 import com.itsluminous.hikviewer.EspressoApp
 import com.itsluminous.hikviewer.HikViewerApp
 import com.itsluminous.hikviewer.R
@@ -40,6 +43,7 @@ import com.itsluminous.hikviewer.core.auth.Region
 import com.itsluminous.hikviewer.fakes.FakeCloudServices
 import com.itsluminous.hikviewer.fakes.TestGraph
 import com.itsluminous.hikviewer.player.PlaybackFactory
+import com.itsluminous.hikviewer.ui.common.BurnInShift
 import com.itsluminous.hikviewer.ui.common.FormFactor
 import com.itsluminous.hikviewer.ui.grid.CameraGridLayout
 import com.itsluminous.hikviewer.ui.grid.CameraTileView
@@ -68,19 +72,22 @@ import org.junit.runner.RunWith
 class PhoneNavigationTest {
     private val app = ApplicationProvider.getApplicationContext<HikViewerApp>()
     private lateinit var scenario: ActivityScenario<GridActivity>
+    private lateinit var cloud: FakeCloudServices
 
     @Before
     fun loggedInGraph() {
         assumeFalse("phone-only navigation", FormFactor.isTelevision(app))
         InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+        cloud =
+            FakeCloudServices(cameraCount = 8, signalCount = 6).apply {
+                playbackPaced = false
+                playbackHold = true
+                playbackFramesPerWindow = 24
+            }
         app.graph =
             TestGraph.create(
                 app,
-                FakeCloudServices(cameraCount = 8, signalCount = 6).apply {
-                    playbackPaced = false
-                    playbackHold = true
-                    playbackFramesPerWindow = 24
-                },
+                cloud,
                 EspressoApp.TOP_BAR_HIDE_MILLIS,
                 playbackFactory = PlaybackFactory(),
             )
@@ -167,6 +174,170 @@ class PhoneNavigationTest {
         pressBack()
         onView(withId(R.id.grid)).check(matches(isDisplayed()))
         onView(withId(R.id.top_bar)).check(matches(isDisplayed()))
+    }
+
+    /**
+     * Two fingers spread on the picture zoom it with the real decoder running: the surface is
+     * scaled, the dot is not, the surface stays the same one and no stream is reopened. Zoomed, a
+     * swipe pans; a double tap goes back to 1x, and the swipe switches camera again.
+     */
+    @Test
+    fun aPinchZoomsThePictureAndASwipeSwitchesCameraOnlyAt1x() {
+        onView(tile(1)).perform(click())
+        onView(withId(R.id.camera_name)).check(matches(withText("Camera 2")))
+        // The zoom waits until no surface has come or gone for a while (the grid's go when it stops).
+        waitFor(BurnInShift.SURFACE_QUIET_MILLIS + SEGMENTS_MILLIS)
+        val phone = resumedActivity() as PhoneCameraActivity
+        val tile = phone.findViewById<CameraTileView>(R.id.video)
+        // Every surface event from here on: a zoom must neither change nor recreate the surface.
+        val surfaceEvents =
+            java.util.concurrent.atomic
+                .AtomicInteger()
+        val holder = (tile.surfaceView as android.view.SurfaceView).holder
+        val counter =
+            object : android.view.SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: android.view.SurfaceHolder) {
+                    surfaceEvents.incrementAndGet()
+                }
+
+                override fun surfaceChanged(
+                    holder: android.view.SurfaceHolder,
+                    format: Int,
+                    width: Int,
+                    height: Int,
+                ) {
+                    surfaceEvents.incrementAndGet()
+                }
+
+                override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                    surfaceEvents.incrementAndGet()
+                }
+            }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { holder.addCallback(counter) }
+        val opened =
+            cloud.accounts
+                .single()
+                .opened.size
+        val location = IntArray(2)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { tile.getLocationOnScreen(location) }
+        val cx = location[0] + tile.width / 2f
+        val cy = location[1] + tile.height / 2f
+        val spread = tile.width * 0.45f
+        pinch(cx, cy, fromSpan = tile.width * 0.2f, toSpan = spread * 2)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val zoom = phone.pictureZoom
+            assertThat(zoom.scale).isGreaterThan(1.5f)
+            assertThat(tile.surfaceView.scaleX).isEqualTo(zoom.scale)
+            assertThat(phone.findViewById<View>(R.id.live_dot).scaleX).isEqualTo(1f)
+            assertThat(holder.surface.isValid).isTrue()
+        }
+        assertThat(surfaceEvents.get()).isEqualTo(0)
+        assertThat(cloud.accounts.single().opened).hasSize(opened)
+
+        onView(withId(R.id.video_frame)).perform(swipeLeft())
+        onView(withId(R.id.camera_name)).check(matches(withText("Camera 2"))) // panned, not switched
+        doubleTap(cx, cy)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            assertThat(phone.pictureZoom.isZoomed).isFalse()
+            assertThat(tile.surfaceView.scaleX).isEqualTo(1f)
+            holder.removeCallback(counter)
+        }
+        assertThat(surfaceEvents.get()).isEqualTo(0)
+        onView(withId(R.id.video_frame)).perform(swipeLeft())
+        onView(withId(R.id.camera_name)).check(matches(withText("Camera 3")))
+        pressBack()
+        onView(withId(R.id.grid)).check(matches(isDisplayed()))
+    }
+
+    /** Two fingers either side of ([cx], [cy]) on screen, spreading from [fromSpan] to [toSpan] pixels. */
+    private fun pinch(
+        cx: Float,
+        cy: Float,
+        fromSpan: Float,
+        toSpan: Float,
+    ) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val t0 = android.os.SystemClock.uptimeMillis()
+        var t = t0
+        val properties = Array(2) { i -> MotionEvent.PointerProperties().apply { id = i } }
+
+        fun event(
+            action: Int,
+            span: Float,
+            pointers: Int,
+        ): MotionEvent {
+            val coords =
+                Array(pointers) { i ->
+                    MotionEvent.PointerCoords().apply {
+                        x = cx + if (i == 0) -span / 2 else span / 2
+                        y = cy
+                        pressure = 1f
+                        size = 1f
+                    }
+                }
+            return MotionEvent
+                .obtain(
+                    t0,
+                    t,
+                    action,
+                    pointers,
+                    properties,
+                    coords,
+                    0,
+                    0,
+                    1f,
+                    1f,
+                    0,
+                    0,
+                    InputDevice.SOURCE_TOUCHSCREEN,
+                    0,
+                )
+        }
+        val second = 1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        sendAndRecycle(event(MotionEvent.ACTION_DOWN, fromSpan, 1))
+        t += PINCH_STEP_MILLIS
+        sendAndRecycle(event(MotionEvent.ACTION_POINTER_DOWN or second, fromSpan, 2))
+        val steps = 10
+        for (i in 1..steps) {
+            t += PINCH_STEP_MILLIS
+            sendAndRecycle(
+                event(MotionEvent.ACTION_MOVE, fromSpan + (toSpan - fromSpan) * i / steps, 2),
+            )
+        }
+        t += PINCH_STEP_MILLIS
+        sendAndRecycle(event(MotionEvent.ACTION_POINTER_UP or second, toSpan, 2))
+        t += PINCH_STEP_MILLIS
+        sendAndRecycle(event(MotionEvent.ACTION_UP, toSpan, 1))
+        instrumentation.waitForIdleSync()
+    }
+
+    /** Injects [event] and recycles it: `sendPointerSync` leaves the caller's event alone. */
+    private fun sendAndRecycle(event: MotionEvent) {
+        InstrumentationRegistry.getInstrumentation().sendPointerSync(event)
+        event.recycle()
+    }
+
+    /** Two taps at ([x], [y]) on screen, 120 ms apart: inside `GestureDetector`'s double-tap window. */
+    private fun doubleTap(
+        x: Float,
+        y: Float,
+    ) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+        fun tapAt(down: Long) {
+            val press = MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y, 0)
+            press.source = InputDevice.SOURCE_TOUCHSCREEN
+            sendAndRecycle(press)
+            val lift = MotionEvent.obtain(down, down + PINCH_STEP_MILLIS, MotionEvent.ACTION_UP, x, y, 0)
+            lift.source = InputDevice.SOURCE_TOUCHSCREEN
+            sendAndRecycle(lift)
+        }
+        val t0 = android.os.SystemClock.uptimeMillis()
+        tapAt(t0)
+        Thread.sleep(DOUBLE_TAP_GAP_MILLIS)
+        tapAt(android.os.SystemClock.uptimeMillis())
+        instrumentation.waitForIdleSync()
+        waitFor(TAP_CONFIRM_MILLIS)
     }
 
     /** Footage opened upright keeps playing sideways on the picture alone, and the bar is back when upright again. */
@@ -534,6 +705,12 @@ class PhoneNavigationTest {
 
         /** `GestureDetector` confirms a single tap once the double-tap timeout (300 ms) has passed. */
         const val TAP_CONFIRM_MILLIS = 450L
+
+        /** The time between two events of an injected pinch or tap. */
+        const val PINCH_STEP_MILLIS = 16L
+
+        /** Between the two taps of a double tap: more than its 40 ms minimum, well under its 300 ms window. */
+        const val DOUBLE_TAP_GAP_MILLIS = 120L
 
         /** ItemTouchHelper's drop animation back into the row's cell. */
         const val DROP_SETTLE_MILLIS = 600L

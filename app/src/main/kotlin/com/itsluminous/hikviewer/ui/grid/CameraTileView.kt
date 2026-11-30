@@ -3,6 +3,8 @@ package com.itsluminous.hikviewer.ui.grid
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Rect
+import android.graphics.Region
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
@@ -28,6 +30,8 @@ import com.itsluminous.hikviewer.ui.common.BurnInShift
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
+import kotlin.math.floor
 
 /**
  * One camera in the grid: a `SurfaceView` for the decoder, the camera name (shown per
@@ -41,12 +45,16 @@ import kotlinx.coroutines.launch
  * Focus is a 4 dp accent border drawn by [TileFocusOverlay], the tile's last child, entirely
  * inside the tile; a tile picked up for a move ([lifted]) gets a thicker border and an accent
  * wash. The border hides after 5 s without input ([focusVisualShown], driven by the grid) and the
- * tile keeps focus meanwhile. Nothing in the tile is scaled or elevated, and the `SurfaceView`
+ * tile keeps focus meanwhile. Nothing in a grid tile is scaled or elevated, and the `SurfaceView`
  * is never animated: animating the tile re-positioned the surface on every frame, which on Android 10
  * races the surface's own creation/destruction (`SurfaceView.positionChanged →
  * applySurfaceTransforms`, a use-after-free in `libgui`) and crashed the MiTV at launch while 16
  * surfaces were being created. The burn-in shift moves the whole window's content a few pixels
  * once every few minutes, and only after the surfaces have been quiet for a while ([BurnInShift]).
+ * The phone camera screen zooms its one picture ([setPictureTransform]): a scale and shift of the
+ * `SurfaceView` and the still. The screen sets a restored zoom before the surface's first frame,
+ * as the burn-in shift sets its offset, and moves the picture under the fingers only while
+ * [surfaceSettled]. The grid never zooms. The overlays stay as they are.
  *
  * The tile clips its children, and that is load-bearing. A `SurfaceView` below the window punches
  * its hole in `draw()`; up to Android 11 that is `canvas.drawColor(0, CLEAR)` over the *current
@@ -83,6 +91,39 @@ class CameraTileView
 
         /** The video surface. */
         val surfaceView: View get() = binding.surface
+
+        /** The retry icon in the middle of the Retry overlay; shown only while [showsRetry]. */
+        val retryButton: View get() = binding.retry
+
+        /**
+         * True from the surface's creation callback until its destruction begins. A `SurfaceView`
+         * moved while its surface is created or destroyed is the Android 10 crash described above.
+         */
+        var surfaceAlive: Boolean = false
+            private set
+
+        /**
+         * True while [surfaceAlive] and the surfaces of the whole app have been quiet as long as
+         * the burn-in shift waits before it moves anything ([BurnInShift.surfacesQuiet]). The
+         * phone camera screen lets a pinch or a pan move the picture only then: right after the
+         * screen opens or turns, or while the grid behind it lets its surfaces go, a pinch waits.
+         */
+        val surfaceSettled: Boolean
+            get() = surfaceAlive && BurnInShift.surfacesQuiet()
+
+        /** True while [setPictureTransform] has the picture away from the plain 1x fit. */
+        private var pictureTransformed = false
+
+        private val windowLocation = IntArray(2)
+
+        /** Reused for the picture's clip bounds; the views copy it. */
+        private val pictureClip = Rect()
+
+        /** Reused to read a picture view's clip bounds without a copy. */
+        private val currentClip = Rect()
+
+        /** The two views a zoom moves: the surface and the still drawn over it. */
+        private val pictures: Array<View> by lazy { arrayOf(binding.surface, binding.still) }
 
         /**
          * What the retry icon does on a screen that is not the grid. The grid leaves it null: the
@@ -149,6 +190,7 @@ class CameraTileView
             binding.surface.holder.addCallback(
                 object : SurfaceHolder.Callback {
                     override fun surfaceCreated(holder: SurfaceHolder) {
+                        surfaceAlive = true
                         BurnInShift.surfaceEvent()
                         onSurface?.invoke(holder.surface)
                     }
@@ -161,6 +203,7 @@ class CameraTileView
                     ) = BurnInShift.surfaceEvent()
 
                     override fun surfaceDestroyed(holder: SurfaceHolder) {
+                        surfaceAlive = false
                         BurnInShift.surfaceEvent()
                         onSurface?.invoke(null)
                     }
@@ -319,6 +362,82 @@ class CameraTileView
             // first OK press closes the dialog instead of landing on the text (GridNavigationTest).
             dialog.findViewById<TextView>(android.R.id.message)?.setTextIsSelectable(true)
             return true
+        }
+
+        /**
+         * Draws the picture (the surface, and the still over it) enlarged [scale] times from the
+         * tile's top-left corner and shifted by [translationX], [translationY] pixels, for the
+         * phone camera screen's zoom. The name, dot, counter, spinner and Retry overlay are not
+         * touched. A scale does not change the surface's size, so the surface is neither changed
+         * nor recreated and the decoder keeps running. Scale 1 and no shift is the picture as the
+         * grid draws it.
+         *
+         * The enlarged picture must stay inside the tile, which takes three things:
+         * - Each picture view gets clip bounds that are the tile's rectangle in its own
+         *   coordinates, rounded outward to whole pixels, so up to Android 11 the surface's hole
+         *   punch clears the tile and at most a few pixels round it, whatever the ancestors clip.
+         *   The tile's own clip trims those few pixels.
+         * - The window is opaque everywhere else, so the part of the surface outside the tile
+         *   stays covered: the surface is below the window.
+         * - [gatherTransparentRegion] keeps the surface's transparent-region hint inside the tile.
+         *   A `SurfaceView` reports its unscaled size at its shifted position, which would tell
+         *   older compositors to show the surface through the window above and left of the tile.
+         */
+        fun setPictureTransform(
+            scale: Float,
+            translationX: Float,
+            translationY: Float,
+        ) {
+            val transformed = scale != 1f || translationX != 0f || translationY != 0f
+            pictureTransformed = transformed
+            val clip =
+                if (!transformed || width == 0 || height == 0) {
+                    null
+                } else {
+                    pictureClip.apply {
+                        set(
+                            floor(-translationX / scale).toInt(),
+                            floor(-translationY / scale).toInt(),
+                            ceil((width - translationX) / scale).toInt(),
+                            ceil((height - translationY) / scale).toInt(),
+                        )
+                    }
+                }
+            for (picture in pictures) {
+                val current = if (picture.getClipBounds(currentClip)) currentClip else null
+                if (current != clip) picture.clipBounds = clip
+                if (picture.scaleX == scale &&
+                    picture.translationX == translationX &&
+                    picture.translationY == translationY
+                ) {
+                    continue
+                }
+                picture.pivotX = 0f
+                picture.pivotY = 0f
+                picture.scaleX = scale
+                picture.scaleY = scale
+                picture.translationX = translationX
+                picture.translationY = translationY
+            }
+        }
+
+        /**
+         * The window's transparent-region hint, which the window gathers after a layout: while the
+         * picture is zoomed, whatever the children add outside the tile is taken back out (see
+         * [setPictureTransform]). At 1x nothing changes.
+         */
+        override fun gatherTransparentRegion(region: Region?): Boolean {
+            if (region == null || !pictureTransformed) return super.gatherTransparentRegion(region)
+            val before = Region(region)
+            val opaque = super.gatherTransparentRegion(region)
+            getLocationInWindow(windowLocation)
+            val tile =
+                Rect(windowLocation[0], windowLocation[1], windowLocation[0] + width, windowLocation[1] + height)
+            val addedOutside = Region(region)
+            addedOutside.op(before, Region.Op.DIFFERENCE)
+            addedOutside.op(tile, Region.Op.DIFFERENCE)
+            region.op(addedOutside, Region.Op.DIFFERENCE)
+            return opaque
         }
 
         /** The icon is scaled while it, or its tile with the icon showing, holds focus. */

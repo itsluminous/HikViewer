@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
-import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import androidx.activity.OnBackPressedCallback
@@ -24,7 +23,6 @@ import com.itsluminous.hikviewer.ui.common.FormFactor
 import com.itsluminous.hikviewer.ui.common.InactivityTimer
 import com.itsluminous.hikviewer.ui.common.LambdaViewModelFactory
 import com.itsluminous.hikviewer.ui.common.RestoredScreen
-import com.itsluminous.hikviewer.ui.common.SwipeDetector
 import com.itsluminous.hikviewer.ui.common.SystemBarInsets
 import com.itsluminous.hikviewer.ui.fullscreen.FullscreenActivity
 import com.itsluminous.hikviewer.ui.playback.PlaybackTimeline
@@ -66,13 +64,35 @@ import kotlinx.coroutines.launch
  * the screen. With auto-rotate on, the buttons are gone, nothing is forced (`UNSPECIFIED`), and a
  * lock still in force is released the moment the switch is flipped, so the sensor takes over. A TV
  * neither shows the buttons nor locks anything.
+ *
+ * Two fingers pinch the picture to zoom it, up to 4x, and one finger then pans it
+ * ([PhoneCameraGestures], [PictureZoom]). Zoomed, a swipe pans instead of switching camera, so
+ * a look at a detail never jumps to the next camera; at 1x the swipe switches as before. A double
+ * tap zooms in on that point, or back to 1x. A tap still shows or hides the controls sideways. The
+ * zoom is a scale of the tile's surface
+ * ([com.itsluminous.hikviewer.ui.grid.CameraTileView.setPictureTransform]), so no stream or
+ * decoder is reopened and the dot, name and Retry overlay keep their size and place. A new camera
+ * starts at 1x. A rotation keeps the zoom: the same scale, centred on the same detail, because a
+ * user who zoomed in and turns the phone wants a larger view of that detail, not the whole picture
+ * again. Touches that start on the fullscreen button or the retry icon are theirs alone, and a
+ * second finger that lands on a control while pinching does not press it.
  */
 class PhoneCameraActivity : AppCompatActivity() {
     private lateinit var binding: ActivityPhoneCameraBinding
-    private lateinit var gestures: GestureDetector
+    private lateinit var gestures: PhoneCameraGestures
+    private val zoom = PictureZoom()
+
+    /** The camera (its key) the zoom belongs to: the zoom goes back to 1x when another camera is shown. */
+    private var zoomedCamera: String? = null
+
+    /** Reused for every touch: where the tile is in the window. */
+    private val tileLocation = IntArray(2)
     private var playerJob: Job? = null
     private var boundPlayer: TilePlayer? = null
     private var gestureStartedOnPicture = false
+
+    /** True once a second finger joined a gesture on the picture: the views under the picture get no more of it. */
+    private var pictureGestureTookOver = false
     private var gestureStartedOnControls = false
     private var isTelevision = false
     private val autoRotate by lazy { AutoRotateSetting(contentResolver) }
@@ -94,6 +114,9 @@ class PhoneCameraActivity : AppCompatActivity() {
 
     /** True when this instance was inflated with the portrait layout (picture on top, controls below). */
     val isUpright: Boolean get() = binding.cameraName != null
+
+    /** The picture's zoom and pan, which the tests read; only this screen's gestures and camera changes move it. */
+    val pictureZoom: PictureZoom get() = zoom
 
     /** True while the landscape controls overlay is on screen; always true upright, where it never hides. */
     val controlsShown: Boolean get() = landscapeControls?.isVisible ?: true
@@ -136,7 +159,26 @@ class PhoneCameraActivity : AppCompatActivity() {
         binding.video.namePosition = settings.cameraNamePosition
         binding.video.showFrameRate = settings.showFrameRate
         val onTap: (() -> Unit)? = if (isUpright) null else ::toggleControls
-        gestures = GestureDetector(this, SwipeDetector(onTap) { direction -> viewModel.step(direction) })
+        gestures =
+            PhoneCameraGestures(
+                this,
+                zoom,
+                onTap,
+                onStep = viewModel::step,
+                onChange = ::applyZoom,
+                // The picture moves only while its surface exists and has settled (see CameraTileView).
+                canMove = { binding.video.surfaceSettled },
+            )
+        restoreZoom(savedInstanceState)
+        // Not held back by the surface guard: a new tile size resizes and moves the surface in
+        // that same frame anyway, and a zoom left for the old size would show the wrong part of
+        // the picture or a gap.
+        binding.video.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            if (view.width.toFloat() != zoom.width || view.height.toFloat() != zoom.height) {
+                zoom.resize(view.width.toFloat(), view.height.toFloat())
+                applyZoom()
+            }
+        }
         binding.transport.timeBar.onSeek = viewModel::scrubTo
         binding.transport.dayBack.setOnClickListener { viewModel.changeDay(-1) }
         binding.transport.dayForward.setOnClickListener { viewModel.changeDay(+1) }
@@ -161,6 +203,30 @@ class PhoneCameraActivity : AppCompatActivity() {
         binding.transport.fullscreenExitButton?.setOnClickListener { exitFullscreen() }
         onBackPressedDispatcher.addCallback(this, exitFullscreenOnBack)
         observe()
+    }
+
+    /** Puts the picture where [zoom] says. */
+    private fun applyZoom() = binding.video.setPictureTransform(zoom.scale, zoom.translationX, zoom.translationY)
+
+    /**
+     * A recreate (a rotation) brings the zoom back, for the camera it was on; the next layout
+     * places it. This runs before the surface exists, the case the burn-in shift calls safe: the
+     * surface is created at the transformed position, never moved while it is being created.
+     */
+    private fun restoreZoom(state: Bundle?) {
+        val camera = state?.getString(STATE_ZOOM_CAMERA) ?: return
+        zoomedCamera = camera
+        zoom.restore(
+            PictureZoom.Snapshot(
+                state.getFloat(STATE_ZOOM_SCALE, 1f),
+                state.getFloat(STATE_ZOOM_CENTRE_X, ZOOM_CENTRE),
+                state.getFloat(STATE_ZOOM_CENTRE_Y, ZOOM_CENTRE),
+            ),
+        )
+        // A turn in the middle of a pinch can save a scale just above 1x, which would look like the
+        // whole picture while it stops the swipe.
+        zoom.settle()
+        applyZoom()
     }
 
     /** A tap on the picture sideways: the controls come up for the idle time, or go away if they were up. */
@@ -205,6 +271,13 @@ class PhoneCameraActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_FORCED_ORIENTATION, forcedOrientation)
+        zoomedCamera?.let { camera ->
+            val snapshot = zoom.snapshot()
+            outState.putString(STATE_ZOOM_CAMERA, camera)
+            outState.putFloat(STATE_ZOOM_SCALE, snapshot.scale)
+            outState.putFloat(STATE_ZOOM_CENTRE_X, snapshot.centreX)
+            outState.putFloat(STATE_ZOOM_CENTRE_Y, snapshot.centreY)
+        }
     }
 
     override fun onResume() {
@@ -231,19 +304,56 @@ class PhoneCameraActivity : AppCompatActivity() {
     }
 
     /**
-     * Swipes and taps count only on the picture, so a drag along the bar or a press on a button
-     * never switches camera or toggles the overlay. A touch on the shown overlay (sideways) is the
-     * user working the controls: every event of it restarts their timer, so a slow scrub along the
-     * bar never has the bar vanish under the finger, and the idle time starts when it lifts.
+     * Swipes, pinches and taps count only on the picture, so a drag along the bar or a press on a
+     * button (the controls, the fullscreen icon, the retry icon) never switches camera, zooms or
+     * toggles the overlay. A touch on the shown overlay (sideways) is the user working the
+     * controls: every event of it restarts their timer, so a slow scrub along the bar never has
+     * the bar vanish under the finger, and the idle time starts when it lifts. The picture's
+     * gestures get the events in the tile's own coordinates, where the zoom is measured.
      */
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
             gestureStartedOnControls = controlsShown && hits(binding.controls, ev)
-            gestureStartedOnPicture = !gestureStartedOnControls && ev.y < binding.videoFrame.bottom
+            gestureStartedOnPicture =
+                !gestureStartedOnControls &&
+                ev.y < binding.videoFrame.bottom &&
+                !startsOnPictureButton(ev)
+            pictureGestureTookOver = false
         }
         if (gestureStartedOnControls) landscapeControls?.onUserActivity()
-        if (gestureStartedOnPicture) gestures.onTouchEvent(ev)
-        return super.dispatchTouchEvent(ev)
+        if (gestureStartedOnPicture) {
+            binding.video.getLocationInWindow(tileLocation)
+            val local = MotionEvent.obtain(ev)
+            local.offsetLocation(-tileLocation[0].toFloat(), -tileLocation[1].toFloat())
+            gestures.onTouchEvent(local)
+            local.recycle()
+        }
+        return dispatchToViews(ev)
+    }
+
+    /**
+     * Hands [ev] to the views, except a pinch's: when a second finger joins a gesture that began
+     * on the picture, the views get a cancel and nothing more until the fingers lift, so a finger
+     * that lands on the time bar, the fullscreen icon or the retry icon while pinching does not
+     * press it.
+     */
+    private fun dispatchToViews(ev: MotionEvent): Boolean {
+        val secondFinger = ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN
+        if (gestureStartedOnPicture && !pictureGestureTookOver && secondFinger) {
+            pictureGestureTookOver = true
+            val cancel = MotionEvent.obtain(ev)
+            cancel.action = MotionEvent.ACTION_CANCEL
+            super.dispatchTouchEvent(cancel)
+            cancel.recycle()
+        }
+        return if (pictureGestureTookOver) true else super.dispatchTouchEvent(ev)
+    }
+
+    /** True when [ev] lands on a button drawn over the picture: the fullscreen icon or the retry icon. */
+    private fun startsOnPictureButton(ev: MotionEvent): Boolean {
+        val fullscreen = binding.fullscreenButton
+        if (fullscreen != null && fullscreen.isVisible && hits(fullscreen, ev)) return true
+        return binding.video.showsRetry && hits(binding.video.retryButton, ev)
     }
 
     /** True when [ev] (window coordinates, as the Activity receives them) is inside [view]. */
@@ -283,6 +393,15 @@ class PhoneCameraActivity : AppCompatActivity() {
     }
 
     private fun renderCamera() {
+        // By key, not position: after the process is gone and the cameras were reordered, the
+        // same position can be another camera. A reset can only find the picture zoomed when the
+        // camera changed some other way than a swipe, which works at 1x only.
+        val camera = viewModel.camera?.key
+        if (zoomedCamera != null && zoomedCamera != camera) {
+            zoom.reset()
+            applyZoom()
+        }
+        zoomedCamera = camera
         binding.cameraName?.text = viewModel.camera?.name.orEmpty()
         binding.video.cameraName = viewModel.camera?.name.orEmpty()
     }
@@ -387,6 +506,13 @@ class PhoneCameraActivity : AppCompatActivity() {
 
         /** Saved state: the orientation the fullscreen buttons forced, so a recreate keeps the lock. */
         private const val STATE_FORCED_ORIENTATION = "forcedOrientation"
+
+        /** Saved state: the camera (its key) the zoom was on, its scale and the picture point at its centre. */
+        private const val STATE_ZOOM_CAMERA = "zoomCamera"
+        private const val STATE_ZOOM_SCALE = "zoomScale"
+        private const val STATE_ZOOM_CENTRE_X = "zoomCentreX"
+        private const val STATE_ZOOM_CENTRE_Y = "zoomCentreY"
+        private const val ZOOM_CENTRE = 0.5f
 
         /**
          * Intent to open camera [index] (a position in the grid, which was upright when

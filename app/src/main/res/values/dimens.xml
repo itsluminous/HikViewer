@@ -11,6 +11,8 @@
     <!-- The fps counter sits left of the dot: margin + dot + a 4 dp gap. -->
     <dimen name="fps_margin_end">18dp</dimen>
     <dimen name="top_bar_height">56dp</dimen>
+    <!-- The app's logo where the top bar has no room for its name on one line. -->
+    <dimen name="top_bar_logo">32dp</dimen>
     <!-- Phone landscape: the bar's actions stand in a column down the left edge. -->
     <dimen name="side_bar_width">64dp</dimen>
     <dimen name="side_bar_padding">8dp</dimen>

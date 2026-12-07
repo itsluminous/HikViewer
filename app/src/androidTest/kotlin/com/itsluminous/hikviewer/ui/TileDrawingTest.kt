@@ -162,6 +162,8 @@ class TileDrawingTest {
             vm.retry(1)
         }
         awaitOnMain { tile.showsRetry }
+        // A tile still loading shows its name too, so the live-tile check waits for its picture.
+        awaitOnMain { tiles()[0].findViewById<View>(R.id.spinner).visibility == View.GONE }
         lateinit var retry: ImageButton
         scenario.onActivity { activity ->
             retry = tile.findViewById(R.id.retry)
@@ -197,7 +199,9 @@ class TileDrawingTest {
         awaitOnMain { account.opened.size == opened + 1 && !tile.showsRetry }
         val reopened = account.opened.last().first
         check(reopened.channelNo == 2) { "wrong stream reopened: channel ${reopened.channelNo}" }
-        // Recovered: the name follows the setting again.
+        // Recovered: once the spinner is gone the name follows the setting again (it stays up while
+        // the reopened stream loads).
+        awaitOnMain { tile.findViewById<View>(R.id.spinner).visibility == View.GONE }
         scenario.onActivity {
             val name = tile.findViewById<TextView>(R.id.name)
             check(name.visibility == View.GONE) { "name still up after the stream reopened" }

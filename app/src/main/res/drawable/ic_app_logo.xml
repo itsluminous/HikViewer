@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon's lens glyph (ic_launcher_foreground.xml) without the adaptive icon's empty
+     margin, for the grid's top bar when "HikViewer" does not fit. Same paths, the viewport cut to
+     the glyph's 48 x 48 square; IconPathsTest keeps the two files in step. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <group
+        android:translateX="-30"
+        android:translateY="-30">
+        <path
+            android:fillColor="#FF4FC3F7"
+            android:pathData="M54,30a24,24 0 1,0 0.01,0z M54,38a16,16 0 1,1 -0.01,0z" />
+        <path
+            android:fillColor="#FFF2F4F7"
+            android:pathData="M54,44a10,10 0 1,0 0.01,0z" />
+    </group>
+</vector>

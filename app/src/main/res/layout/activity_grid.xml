@@ -37,24 +37,48 @@
         android:textSize="12sp"
         android:visibility="gone" />
 
-    <LinearLayout
+    <com.itsluminous.hikviewer.ui.grid.GridTopBar
         android:id="@+id/top_bar"
         android:layout_width="match_parent"
         android:layout_height="@dimen/top_bar_height"
         android:background="@color/top_bar_background"
+        android:baselineAligned="false"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="12dp"
         android:visibility="invisible">
 
-        <TextView
+        <!-- The app's name, or its logo when the name does not fit on one line (BarTitleView). -->
+        <com.itsluminous.hikviewer.ui.grid.BarTitleView
             android:id="@+id/title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="@string/app_name"
-            android:textColor="@color/on_background"
-            android:textSize="18sp" />
+            android:contentDescription="@string/app_name"
+            android:importantForAccessibility="yes">
+
+            <TextView
+                android:id="@+id/title_text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="start|center_vertical"
+                android:layout_marginEnd="8dp"
+                android:importantForAccessibility="no"
+                android:maxLines="1"
+                android:text="@string/app_name"
+                android:textColor="@color/on_background"
+                android:textSize="18sp" />
+
+            <ImageView
+                android:id="@+id/title_logo"
+                android:layout_width="@dimen/top_bar_logo"
+                android:layout_height="@dimen/top_bar_logo"
+                android:layout_gravity="start|center_vertical"
+                android:layout_marginEnd="8dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_app_logo"
+                android:visibility="gone" />
+        </com.itsluminous.hikviewer.ui.grid.BarTitleView>
 
         <TextView
             android:id="@+id/status"
@@ -81,5 +105,5 @@
             app:iconTint="@color/on_background"
             android:nextFocusDown="@id/grid"
             android:text="@string/settings_title" />
-    </LinearLayout>
+    </com.itsluminous.hikviewer.ui.grid.GridTopBar>
 </FrameLayout>

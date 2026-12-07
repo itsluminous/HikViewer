@@ -380,7 +380,7 @@ class CameraTileViewTest {
         tile.showName = true
         tile.showName = false
         assertThat(name.visibility).isEqualTo(View.VISIBLE)
-        tile.bind(TileState.Connecting)
+        tile.bind(TileState.Keyframe)
         assertThat(name.visibility).isEqualTo(View.GONE)
         tile.bind(TileState.Error("No video"))
         assertThat(name.visibility).isEqualTo(View.VISIBLE)
@@ -391,6 +391,58 @@ class CameraTileViewTest {
         tile.bind(TileState.Error("No video"))
         assertThat(name.visibility).isEqualTo(View.VISIBLE)
         tile.bind(TileState.Live)
+        assertThat(name.visibility).isEqualTo(View.VISIBLE)
+    }
+
+    @Test
+    fun `a loading tile shows its name whatever the setting says, in the chosen corner, until video plays`() {
+        val name = tile.findViewById<TextView>(R.id.name)
+        tile.cameraName = "Gate"
+        tile.showName = false
+        tile.namePosition = NamePosition.BOTTOM_RIGHT
+        // First load: the spinner and the name.
+        tile.bind(TileState.Connecting)
+        assertThat(spinner.visibility).isEqualTo(View.VISIBLE)
+        assertThat(name.visibility).isEqualTo(View.VISIBLE)
+        assertThat((name.layoutParams as android.widget.FrameLayout.LayoutParams).gravity)
+            .isEqualTo(Gravity.END or Gravity.BOTTOM)
+        // The setting flips while the tile loads: still shown.
+        tile.showName = true
+        tile.showName = false
+        assertThat(name.visibility).isEqualTo(View.VISIBLE)
+        tile.bind(TileState.Live)
+        assertThat(name.visibility).isEqualTo(View.GONE)
+        // A reconnect after a lost stream goes back to the spinner, and the name comes back with it.
+        tile.bind(TileState.Connecting)
+        assertThat(name.visibility).isEqualTo(View.VISIBLE)
+        tile.bind(TileState.Keyframe)
+        assertThat(name.visibility).isEqualTo(View.GONE)
+        // A retry from the Retry overlay: the name stays up from the error through the spinner.
+        tile.bind(TileState.Error("No video"))
+        assertThat(name.visibility).isEqualTo(View.VISIBLE)
+        tile.bind(TileState.Connecting)
+        assertThat(name.visibility).isEqualTo(View.VISIBLE)
+        tile.bind(TileState.Live)
+        assertThat(name.visibility).isEqualTo(View.GONE)
+        // With names on, nothing changes while it loads.
+        tile.showName = true
+        tile.bind(TileState.Connecting)
+        assertThat(name.visibility).isEqualTo(View.VISIBLE)
+        tile.bind(TileState.Live)
+        assertThat(name.visibility).isEqualTo(View.VISIBLE)
+    }
+
+    @Test
+    fun `a screen that prints the name elsewhere keeps the label off the loading and failed picture`() {
+        val name = tile.findViewById<TextView>(R.id.name)
+        tile.cameraName = "Gate"
+        tile.showName = false
+        tile.nameWhileNoPicture = false
+        tile.bind(TileState.Connecting)
+        assertThat(name.visibility).isEqualTo(View.GONE)
+        tile.bind(TileState.Error("No video"))
+        assertThat(name.visibility).isEqualTo(View.GONE)
+        tile.nameWhileNoPicture = true
         assertThat(name.visibility).isEqualTo(View.VISIBLE)
     }
 

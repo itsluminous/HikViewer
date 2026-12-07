@@ -360,8 +360,8 @@ class GridNavigationTest {
         scenario.onActivity { a ->
             val grid = a.findViewById<CameraGridLayout>(R.id.grid)
             val first = grid.childAtPosition(0) as CameraTileView
-            val label = first.findViewById<View>(R.id.name)
-            check(!first.showName && label.visibility == View.GONE) { "names on already" }
+            // Only the setting: a tile still loading shows its name whatever the setting says.
+            check(!first.showName) { "names on already" }
         }
         dpad(KeyEvent.KEYCODE_DPAD_UP)
         dpad(KeyEvent.KEYCODE_DPAD_RIGHT)

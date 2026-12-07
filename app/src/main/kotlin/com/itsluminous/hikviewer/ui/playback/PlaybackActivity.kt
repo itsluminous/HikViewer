@@ -62,6 +62,7 @@ class PlaybackActivity : AppCompatActivity() {
         binding.video.onRetry = viewModel::retry
         binding.video.cameraName = viewModel.camera.name
         binding.video.showName = AppGraph.of(this).settingsStore.showCameraNames
+        binding.video.namePosition = AppGraph.of(this).settingsStore.cameraNamePosition
         binding.video.showFrameRate = AppGraph.of(this).settingsStore.showFrameRate
         controls = InactivityTimer(binding.controls, AppGraph.of(this).topBarAutoHideMillis)
         controls.onUserActivity()

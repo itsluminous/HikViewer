@@ -96,8 +96,9 @@
             android:src="@drawable/ic_retry" />
     </LinearLayout>
 
-    <!-- Camera name (Settings: Show camera names, Camera name position). Drawn above the dim scrim
-         so a failed tile, which shows its name whatever the setting says, stays readable. -->
+    <!-- Camera name (Settings: Show camera names, Camera name position). A loading or failed tile
+         shows it whatever the setting says. Drawn above the dim scrim so a failed tile stays
+         readable. -->
     <TextView
         android:id="@+id/name"
         android:layout_width="wrap_content"

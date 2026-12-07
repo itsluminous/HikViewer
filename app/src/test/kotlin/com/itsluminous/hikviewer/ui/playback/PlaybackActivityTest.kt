@@ -257,6 +257,22 @@ class PlaybackActivityTest {
         }
     }
 
+    /** The recorded picture puts its name where the grid and fullscreen do (Settings: Camera name position). */
+    @Test
+    fun `the name label follows Camera name position`() {
+        app.graph.settingsStore.showCameraNames = true
+        app.graph.settingsStore.cameraNamePosition = com.itsluminous.hikviewer.data.NamePosition.TOP_LEFT
+        ActivityScenario.launch<PlaybackActivity>(PlaybackActivity.intent(app, cameraKey)).use { scenario ->
+            ShadowLooper.idleMainLooper()
+            scenario.onActivity { a ->
+                val name = a.findViewById<View>(R.id.video).findViewById<TextView>(R.id.name)
+                assertThat(name.visibility).isEqualTo(View.VISIBLE)
+                assertThat((name.layoutParams as android.widget.FrameLayout.LayoutParams).gravity)
+                    .isEqualTo(android.view.Gravity.START or android.view.Gravity.TOP)
+            }
+        }
+    }
+
     @Test
     fun `an empty day says so and stop releases the player`() {
         cloud.recordings = { emptyList() }

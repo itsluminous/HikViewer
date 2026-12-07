@@ -35,12 +35,12 @@ import kotlin.math.floor
 
 /**
  * One camera in the grid: a `SurfaceView` for the decoder, the camera name (shown per
- * [showName], and always while the stream is down, so the user knows which camera failed), a
- * small spinner while nothing has been drawn yet, a dim scrim with a centred retry icon while the
- * stream is down (a long press on the icon opens the decoder's own error text,
- * [showDecoderDetail]), and a dot in
- * the top-right corner that is green while pictures reach the screen and red otherwise
- * ([framesFlowing]; the player samples it twice a second, so the dot never redraws per frame).
+ * [showName], and always while the spinner or the Retry overlay is up, so the user knows which
+ * camera is loading or failed), a small spinner while nothing has been drawn yet, a dim scrim
+ * with a centred retry icon while the stream is down (a long press on the icon opens the
+ * decoder's own error text, [showDecoderDetail]), and a dot in the top-right corner that is
+ * green while pictures reach the screen and red otherwise ([framesFlowing]; the player samples
+ * it twice a second, so the dot never redraws per frame).
  *
  * Focus is a 4 dp accent border drawn by [TileFocusOverlay], the tile's last child, entirely
  * inside the tile; a tile picked up for a move ([lifted]) gets a thicker border and an accent
@@ -224,9 +224,10 @@ class CameraTileView
 
         /**
          * Whether the name label is drawn while the tile shows video; off by default because the
-         * feed burns the name in. A failed tile ([TileState.Error]) shows its name regardless, so
-         * the user can tell which camera the Retry overlay belongs to; the label follows this
-         * setting again once the tile recovers.
+         * feed burns the name in. While the spinner is up ([TileState.Connecting]: the first
+         * load, a retry, a reconnect, a seek in a recording) or the Retry overlay is
+         * ([TileState.Error]), the name is shown regardless, so the user can tell which camera it
+         * is. The label follows this setting again once the picture plays.
          */
         var showName: Boolean = false
             set(value) {
@@ -234,8 +235,19 @@ class CameraTileView
                 updateNameVisibility()
             }
 
-        /** True while [bind] last saw an error: the name is shown whatever [showName] says. */
-        private var inError = false
+        /**
+         * Whether the spinner and the Retry overlay bring the name label up whatever [showName]
+         * says. On by default. The upright phone camera screen turns it off: it prints the name on
+         * its own line under the picture at all times, so a label on the picture would repeat it.
+         */
+        var nameWhileNoPicture: Boolean = true
+            set(value) {
+                field = value
+                updateNameVisibility()
+            }
+
+        /** True while [bind] last saw the spinner's or the Retry overlay's state: the name shows whatever [showName] says. */
+        private var nameForced = false
 
         /**
          * The corner the name label sits in (Settings: Camera name position). Top left never meets
@@ -331,14 +343,14 @@ class CameraTileView
                 binding.errorOverlay.visibility = GONE
                 errorDetail = null
             }
-            inError = state is TileState.Error
+            nameForced = state == TileState.Connecting || state is TileState.Error
             updateNameVisibility()
             updateRetryScale()
         }
 
-        /** The name is drawn when the setting says so, and always over a Retry overlay. */
+        /** The name is drawn when the setting says so, and always under the spinner or over a Retry overlay. */
         private fun updateNameVisibility() {
-            binding.name.visibility = if (showName || inError) VISIBLE else GONE
+            binding.name.visibility = if (showName || (nameForced && nameWhileNoPicture)) VISIBLE else GONE
         }
 
         /**

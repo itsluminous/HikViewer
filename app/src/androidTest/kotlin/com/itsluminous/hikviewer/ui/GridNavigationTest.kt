@@ -43,6 +43,7 @@ import com.itsluminous.hikviewer.ui.common.FormFactor
 import com.itsluminous.hikviewer.ui.grid.CameraGridLayout
 import com.itsluminous.hikviewer.ui.grid.CameraTileView
 import com.itsluminous.hikviewer.ui.grid.GridActivity
+import com.itsluminous.hikviewer.ui.grid.GridGeometry
 import com.itsluminous.hikviewer.ui.grid.GridLayoutMode
 import com.itsluminous.hikviewer.ui.settings.QrActivity
 import com.itsluminous.hikviewer.ui.settings.SettingsActivity
@@ -116,6 +117,9 @@ class GridNavigationTest {
         /** Twelve software decoders on the emulator take a few seconds to all show pictures. */
         const val STATUS_TIMEOUT_MILLIS = 30_000L
         const val STATUS_POLL_MILLIS = 500L
+
+        /** The bar's idle timeout while a test walks it key by key. */
+        const val WALK_BAR_HIDE_MILLIS = 60_000L
     }
 
     /** Sends a D-pad key to whatever has focus, as a remote does. */
@@ -251,6 +255,72 @@ class GridNavigationTest {
         onView(withId(R.id.top_bar)).check(matches(isDisplayed()))
         dpad(KeyEvent.KEYCODE_DPAD_DOWN)
         onView(withId(R.id.grid)).check(matches(hasFocus()))
+    }
+
+    /**
+     * In a flat grid and in the 1 + N layouts the bar is drawn over the top row, and its buttons
+     * sit above the right-hand tiles: UP from the right-most top-row tile reaches Layout, RIGHT
+     * reaches Settings (and stays there), LEFT comes back, and DOWN returns to that tile. Before
+     * the fix RIGHT from Layout went to the tile under the bar in 1 + 9, 1 + 11 and 1 + 15, so
+     * Settings could not be reached. 1 + 15 needs 16 cameras and is covered by TopBarFocusTest.
+     */
+    @Test
+    fun theTopBarsButtonsAreReachableInEveryLayoutAndDownReturnsToTheTile() {
+        listOf(GridLayoutMode.HERO_1_9, GridLayoutMode.HERO_1_11, GridLayoutMode.HERO_1_7, GridLayoutMode.GRID_4X3)
+            .forEach { mode ->
+                scenario.close()
+                // A bar that stays up for the whole walk: this test is about where keys go, and a
+                // slow emulator can take longer than the suite's short timeout between two keys.
+                app.graph =
+                    TestGraph.create(
+                        app,
+                        FakeCloudServices(cameraCount = 16, signalCount = 12),
+                        WALK_BAR_HIDE_MILLIS,
+                        playbackFactory = PlaybackFactory(),
+                    )
+                runBlocking { app.graph.account.login("911234567890", "secret", Region.INDIA) }
+                app.graph.settingsStore.verificationCode = FakeCloudServices.GOOD_CODE
+                app.graph.arrangementStore.lastLayout = mode
+                scenario = ActivityScenario.launch(GridActivity::class.java)
+                var from = -1
+                scenario.onActivity { a ->
+                    val grid = a.findViewById<CameraGridLayout>(R.id.grid)
+                    check(grid.mode == mode) { "grid shows ${grid.mode}, expected $mode" }
+                    // From the mode, not grid.shape, which is only current after the next layout pass.
+                    val shape = GridGeometry.shape(mode, grid.childCount, portrait = false)
+                    from =
+                        (0 until shape.capacity)
+                            .filter { shape.cells[it].row == 0 }
+                            .maxBy { shape.cells[it].column }
+                }
+                onView(tile(from)).perform(takeFocus())
+                val layout = withId(R.id.layout_button)
+                val settings = withId(R.id.settings_button)
+                step(mode, "UP from tile $from", KeyEvent.KEYCODE_DPAD_UP, layout)
+                step(mode, "RIGHT from Layout", KeyEvent.KEYCODE_DPAD_RIGHT, settings)
+                step(mode, "RIGHT from Settings", KeyEvent.KEYCODE_DPAD_RIGHT, settings)
+                step(mode, "LEFT from Settings", KeyEvent.KEYCODE_DPAD_LEFT, layout)
+                step(mode, "LEFT from Layout", KeyEvent.KEYCODE_DPAD_LEFT, layout)
+                step(mode, "RIGHT from Layout", KeyEvent.KEYCODE_DPAD_RIGHT, settings)
+                step(mode, "DOWN from Settings", KeyEvent.KEYCODE_DPAD_DOWN, tile(from))
+            }
+    }
+
+    /** Presses [keyCode] and checks that [expected] took focus, naming [mode] and [what] on failure. */
+    private fun step(
+        mode: GridLayoutMode,
+        what: String,
+        keyCode: Int,
+        expected: Matcher<View>,
+    ) {
+        dpad(keyCode)
+        try {
+            onView(expected).check(matches(hasFocus()))
+        } catch (e: AssertionError) {
+            var focused: View? = null
+            scenario.onActivity { focused = it.window.decorView.findFocus() }
+            throw AssertionError("$mode: $what: focus went to $focused", e)
+        }
     }
 
     @Test

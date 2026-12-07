@@ -122,6 +122,7 @@ class GridActivity : AppCompatActivity() {
             topBar?.onUserActivity()
             binding.layoutButton
         }
+        binding.topBar.onLeave = ::tileToReturnTo
         binding.layoutButton.setOnClickListener { showLayoutMenu(it) }
         binding.settingsButton.setOnClickListener {
             settings.launch(Intent(this, SettingsActivity::class.java))
@@ -194,6 +195,17 @@ class GridActivity : AppCompatActivity() {
             gridParams.marginStart = width
         }
         binding.grid.layoutParams = gridParams
+    }
+
+    /**
+     * Leaving the bar for the grid (DOWN from the TV's bar, or toward the grid from the phone's
+     * side bar) goes to the last focused tile, or to the first tile when that one is not on
+     * screen. Null on an empty grid.
+     */
+    private fun tileToReturnTo(): View? {
+        val grid = binding.grid
+        return grid.childAtPosition(viewModel.focusedIndex)?.takeIf { it.isShown }
+            ?: grid.childAtPosition(0)?.takeIf { it.isShown }
     }
 
     /**

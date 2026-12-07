@@ -1,7 +1,9 @@
 package com.itsluminous.hikviewer.ui.grid
 
 import android.content.Context
+import android.graphics.Rect
 import android.util.AttributeSet
+import android.view.FocusFinder
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -22,8 +24,10 @@ import com.itsluminous.hikviewer.ui.common.InactivityTimer
  * tile keeps the screen's aspect ratio. Children fill the grid positions in index order unless
  * [order] says otherwise: rearranging tiles changes [order], never the child list, because
  * detaching a `SurfaceView` destroys its surface. Children past the shape's capacity are hidden.
- * [onTopEdgeUp] lets the screen route UP from the top row to its top bar, which the default focus
- * search cannot reach because the bar is invisible until a key arrives.
+ * UP from the top row goes to the screen's top bar through [onTopEdgeUp], so it always lands on
+ * the bar's first button. Every other arrow key searches the tiles first. Only at the grid's edge does it fall back to the window's search, and
+ * that never lands on a view drawn over the grid: the TV's bar covers the top row, and a search
+ * across the whole window took LEFT from a top-right tile into the bar.
  *
  * The child holding focus is drawn last. Each tile's `SurfaceView` punches a hole in the window
  * when it draws, and a tile drawn after its neighbour can only ever cover, never be covered by, the
@@ -269,13 +273,25 @@ class CameraGridLayout
             focused: View?,
             direction: Int,
         ): View? {
-            if (direction == FOCUS_UP && focused != null) {
-                val position = positionOf(focused)
-                if (position >= 0 && shape.cells.getOrNull(position)?.row == 0) {
-                    onTopEdgeUp?.invoke()?.let { return it }
-                }
+            val tile = focused?.let(::childHolding)
+            if (tile == null || direction !in DPAD_DIRECTIONS) return super.focusSearch(focused, direction)
+            if (direction == FOCUS_UP && shape.cells.getOrNull(positionOf(tile))?.row == 0) {
+                onTopEdgeUp?.invoke()?.let { return it }
             }
-            return super.focusSearch(focused, direction)
+            FocusFinder.getInstance().findNextFocus(this, focused, direction)?.let { return it }
+            // At the grid's edge the window's search can find a view beside the grid, such as
+            // the phone's side bar to its left. A view drawn over the grid is not a way out.
+            return super.focusSearch(focused, direction)?.takeUnless(::isDrawnOverMe)
+        }
+
+        /** True when [view] lies on top of this grid on screen, as the TV's top bar does. */
+        private fun isDrawnOverMe(view: View): Boolean {
+            val mine = IntArray(2).also(::getLocationInWindow)
+            val its = IntArray(2).also(view::getLocationInWindow)
+            return Rect.intersects(
+                Rect(mine[0], mine[1], mine[0] + width, mine[1] + height),
+                Rect(its[0], its[1], its[0] + view.width, its[1] + view.height),
+            )
         }
 
         /**

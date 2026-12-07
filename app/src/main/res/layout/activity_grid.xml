@@ -94,7 +94,6 @@
             app:icon="@drawable/ic_grid"
             app:iconGravity="textStart"
             app:iconTint="@color/on_background"
-            android:nextFocusDown="@id/grid"
             android:text="@string/grid_layout_button" />
 
         <com.google.android.material.button.MaterialButton
@@ -103,7 +102,6 @@
             app:icon="@drawable/ic_settings"
             app:iconGravity="textStart"
             app:iconTint="@color/on_background"
-            android:nextFocusDown="@id/grid"
             android:text="@string/settings_title" />
     </com.itsluminous.hikviewer.ui.grid.GridTopBar>
 </FrameLayout>

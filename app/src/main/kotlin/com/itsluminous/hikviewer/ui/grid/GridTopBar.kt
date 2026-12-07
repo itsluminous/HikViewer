@@ -8,6 +8,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isGone
+import androidx.core.view.isVisible
 import com.itsluminous.hikviewer.R
 import kotlin.math.ceil
 
@@ -20,6 +21,10 @@ import kotlin.math.ceil
  * second line (one line when a very large font leaves the bar no room for two), and a status too
  * long for that ends in an ellipsis. In a column (the phone sideways, where the bar has no name
  * and the status is stacked in short lines) the status has no limit.
+ *
+ * The D-pad moves between the bar's buttons by fixed rules, not by the window's nearest-view
+ * search: the bar is drawn over the grid's top row, so that search also sees the tiles under it
+ * and in some 1 + N layouts took RIGHT from Layout to a tile instead of Settings ([focusSearch]).
  */
 class GridTopBar
     @JvmOverloads
@@ -29,6 +34,57 @@ class GridTopBar
     ) : LinearLayout(context, attrs) {
         private val title: BarTitleView? by lazy { findViewById(R.id.title) }
         private val status: TextView? by lazy { findViewById(R.id.status) }
+
+        /**
+         * The view the D-pad goes to when it leaves the bar for the grid: DOWN from a row, or the
+         * grid's side from a column. When this is null or returns null, the window's own search
+         * decides.
+         */
+        var onLeave: (() -> View?)? = null
+
+        /**
+         * Moves the D-pad from a button. Along the bar it goes to the next button on screen and
+         * stays on the end button at either end. Toward the grid it goes to [onLeave]. Away from
+         * the grid it stays put. Tab and views outside the bar keep the default search.
+         */
+        override fun focusSearch(
+            focused: View?,
+            direction: Int,
+        ): View? {
+            val buttons = buttons()
+            val index = focused?.let(::childHolding)?.let(buttons::indexOf) ?: -1
+            if (index < 0 || direction !in DPAD_DIRECTIONS) return super.focusSearch(focused, direction)
+            val axis = axis()
+            return when (direction) {
+                axis.back -> buttons.getOrNull(index - 1) ?: focused
+                axis.forward -> buttons.getOrNull(index + 1) ?: focused
+                axis.toGrid -> onLeave?.invoke() ?: super.focusSearch(focused, direction)
+                else -> focused
+            }
+        }
+
+        /** The focus directions along the bar and toward the grid, for its orientation and layout direction. */
+        private class Axis(
+            val back: Int,
+            val forward: Int,
+            val toGrid: Int,
+        )
+
+        /**
+         * A row (the TV, a phone upright) sits above the grid. A column (a phone sideways) sits on
+         * the grid's start side, which is the right side in a right-to-left language.
+         */
+        private fun axis(): Axis = when {
+            orientation == HORIZONTAL -> Axis(FOCUS_LEFT, FOCUS_RIGHT, FOCUS_DOWN)
+            layoutDirection == LAYOUT_DIRECTION_RTL -> Axis(FOCUS_UP, FOCUS_DOWN, FOCUS_LEFT)
+            else -> Axis(FOCUS_UP, FOCUS_DOWN, FOCUS_RIGHT)
+        }
+
+        /** The focusable, visible children in screen order along the bar (left to right, or top to bottom). */
+        private fun buttons(): List<View> = (0 until childCount)
+            .map(::getChildAt)
+            .filter { it.isVisible && it.isFocusable }
+            .sortedBy { if (orientation == HORIZONTAL) it.left else it.top }
 
         override fun onMeasure(
             widthMeasureSpec: Int,

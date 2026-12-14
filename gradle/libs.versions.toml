@@ -10,7 +10,7 @@ agp = "9.5.3"                # Android Gradle Plugin; 9.x applies Kotlin itself 
 kotlin = "2.4.21"            # Kotlin 2.x with K2 compiler; the kotlin-jvm plugin on the root classpath is the KGP that AGP's built-in Kotlin uses
 detekt = "1.23.8"
 kover = "0.9.11"             # >= 0.9.5 for AGP 9 variants
-ktlintGradle = "14.2.0"      # org.jlleitschuh.gradle.ktlint wrapper around ktlint 1.x
+ktlintGradle = "15.0.1"      # org.jlleitschuh.gradle.ktlint wrapper around ktlint 1.x
 
 # --- android sdk -------------------------------------------------------------
 compileSdk = "37"            # androidx.core 1.19 compiles against API 37; the SDK package is "platforms;android-37.0"
